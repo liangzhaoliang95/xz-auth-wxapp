@@ -1,6 +1,7 @@
 const TOTP = require('../../utils/totp')
 let util = require('../../utils/util')
-
+const config = require("../../config")
+const baseUrl = config.baseUrl
 Page({
 
     /**
@@ -15,21 +16,51 @@ Page({
      * 生命周期函数--监听页面加载
      */
     onLoad: function (options) {
-        const second = util.getSeconds() % 30;
-        let tokens = wx.getStorageSync('tokens');
-        if (!tokens) {
-            tokens = [];
+
+        //此处改成网络请求，存储两步验证信息
+        //let tokens = wx.getStorageSync('tokens');
+        let me = this
+        if(wx.getStorageSync('openId') == "") {
+            wx.login({
+                success: res => {
+                  console.log(res)
+            wx.request({
+                url: baseUrl + '/usr/nc/doLogin', //仅为示例，并非真实的接口地址
+                data: {
+                  code:res.code
+                },
+                method:"POST",
+                header: {
+                  'content-type': 'application/json' // 默认值
+                },
+                success (res) {
+                  //把code存起来
+                  console.log(res,1)
+                  if(res.data.code !=0 ){
+                    wx.showToast({
+                      title: '密码错误',
+                      duration: 2000
+                    })
+                  } else {
+                   wx.setStorageSync("openId",res.data.obj.openid)
+                   me.getAllToken()
+   
+                  }
+                }
+              })
+            }})
+        } else {
+            this.getAllToken()
+
         }
-        this.setData({
-            current_index: Math.floor(second / 5),
-            tokens: tokens
-        });
+    
     },
 
     /**
      * 生命周期函数--监听页面初次渲染完成
      */
     onReady: function () {
+
 
     },
 
@@ -73,6 +104,8 @@ Page({
         wx.scanCode({
             scanType: ['qrCode'],
             success: res => {
+                //此处改成写入数据库
+
                 self.addToken(res.result)
             },
             fail: error => {
@@ -103,6 +136,40 @@ Page({
             }
         })
     },
+
+    getAllToken: function(){
+        const second = util.getSeconds() % 30;
+        let tokens = []
+        let me = this 
+        wx.request({
+            url: config.baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
+            data: {
+                openId: wx.getStorageSync("openId")
+            },
+            method: "POST",
+            header: {
+                'content-type': 'application/json' // 默认值
+            },
+            success(res) {
+                //把code存起来
+                console.log(res)
+                if (res.data.code != 0) {
+                    tokens = []
+                } else {
+                    tokens = res.data.obj.mfaList
+                }
+                if (!tokens) {
+                    tokens = [];
+                }
+                me.setData({
+                    current_index: Math.floor(second / 5),
+                    tokens: tokens
+                });
+                me.updateCode()
+            }
+        })
+    },
+
     /**
      * 删除 token
      * @param index 索引
@@ -115,18 +182,36 @@ Page({
             content: '确定要删除吗？',
             success: (res) => {
                 if (res.confirm) {
-                    tokens.splice(index, 1)
-                    const result = self.updateTokenStorage(tokens);
-                    if (result) {
-                        wx.showToast({
-                            title: '删除成功',
-                        })
-                    } else {
-                        wx.showToast({
-                            title: '删除失败',
-                            icon: 'none'
-                        })
-                    }
+                    
+                    //网络删除
+                    wx.request({
+                        url: config.baseUrl + '/mfa/delToken', //仅为示例，并非真实的接口地址
+                        data: {
+                            openId: wx.getStorageSync("openId"),
+                            mfa:tokens[index]
+                        },
+                        method: "POST",
+                        header: {
+                            'content-type': 'application/json' // 默认值
+                        },
+                        success(res) {
+                            //把code存起来
+                            console.log(res)
+                            if (res.data.code != 0) {
+                                wx.showToast({
+                                  title: '删除失败',
+                                })
+                                return
+                            } else {
+                                tokens.splice(index, 1)
+                            }
+                            self.setData({
+                                
+                                tokens: tokens
+                            });
+                            self.updateCode()
+                        }
+                    })
                 }
             }
         })
@@ -157,6 +242,7 @@ Page({
         let issuer = util.getQueryByName(result_url, "issuer");
         const account = util.getAccount(result_url)
         issuer = issuer === null ? "" : issuer
+        let me = this
         if (!secret || !account) {
             wx.showModal({
                 title: '错误',
@@ -178,24 +264,49 @@ Page({
             account: account,
             logo_url: '../../static/logo/github.png'
         }
-        let tokens = wx.getStorageSync('tokens');
-        let index = this.checkTokenIsExist(issuer, account, tokens);
-        if (index !== -1) {
-            tokens[index] = token;
+
+        let flag = this.checkTokenIsExist2(token);
+        if (flag) {
+            //已存在 不添加
+            wx.showToast({
+                title: '此秘钥已存在',
+            })
+            return;
         } else {
-            if (!tokens) {
-                tokens = []
-            }
-            tokens.push(token);
-        }
-        let result = this.updateTokenStorage(tokens);
-        if (!result) {
-            wx.showModal({
-                title: '错误',
-                content: '更新数据发生异常',
-                showCancel: false,
+            //执行添加操作
+            wx.request({
+                url: config.baseUrl + '/mfa/addToken', //仅为示例，并非真实的接口地址
+                data: {
+                    openId: wx.getStorageSync("openId"),
+                    mfa: token
+                },
+                method: "POST",
+                header: {
+                    'content-type': 'application/json' // 默认值
+                },
+                success(res) {
+                    //把code存起来
+                    console.log(res)
+                    if (res.data.code != 0) {
+                        wx.showToast({
+                            title: '此秘钥添加失败，请重试',
+                        })
+                    } else {
+                        me.getAllToken()
+                    }
+
+
+                }
             })
         }
+        // let result = this.updateTokenStorage(tokens);
+        // if (!result) {
+        //     wx.showModal({
+        //         title: '错误',
+        //         content: '更新数据发生异常',
+        //         showCancel: false,
+        //     })
+        // }
         this.updateCode()
         wx.showToast({
             title: '密钥已保存',
@@ -210,16 +321,27 @@ Page({
      * @param tokens token数组
      * @returns {number} 不存在返回 -1 存在返回索引
      */
-    checkTokenIsExist: function (issuer, account, tokens) {
-        if (!tokens) {
-            return -1;
-        }
-        for (let i = 0; i < tokens.length; i++) {
-            if (tokens[i].issuer === issuer && tokens[i].account === account) {
-                return i;
+    checkTokenIsExist2: function (tokens) {
+        let flag = false
+        wx.request({
+            url: config.baseUrl + '/mfa/checkTokenExist', //仅为示例，并非真实的接口地址
+            data: {
+                openId: wx.getStorageSync("openId"),
+                mfa: tokens
+            },
+            method: "POST",
+            header: {
+                'content-type': 'application/json' // 默认值
+            },
+            success(res) {
+                //把code存起来
+                console.log(res)
+                if (res.data.code == 0) {
+                    flag = true
+                }
             }
-        }
-        return -1;
+        })
+        return flag;
     },
     /**
      * 更新本地缓存和 data 里面的 tokens 值
@@ -258,7 +380,7 @@ Page({
      * 页面相关事件处理函数--监听用户下拉动作
      */
     onPullDownRefresh: function () {
-
+        this.getAllToken()
     },
 
     /**

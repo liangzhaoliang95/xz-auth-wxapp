@@ -1,4 +1,12 @@
+const config = require("../../config")
+const TOTP = require('../../utils/totp')
+let util = require('../../utils/util')
+const baseUrl = config.baseUrl
 Page({
+    getAllToken: function () {
+
+        return tokens
+    },
 
     /**
      * 页面的初始数据
@@ -16,30 +24,96 @@ Page({
     /**
      * 生命周期函数--监听页面加载
      */
-    onLoad: function (options) {
-        let index = options.index;
-        let tokens = wx.getStorageSync('tokens');
-        let token = tokens[index];
-        this.setData({
-            index, token, tokens,
-            issuer: token.issuer,
-            account: token.account
+    updateToken: function (token) {
+        wx.request({
+            url: baseUrl + '/mfa/editToken', //仅为示例，并非真实的接口地址
+            data: {
+                openId: wx.getStorageSync("openId"),
+                mfa:token
+            },
+            method: "POST",
+            header: {
+                'content-type': 'application/json' // 默认值
+            },
+            success(res) {
+                //把code存起来
+                console.log(res)
+                if (res.data.code != 0) {
+                    wx.showToast({
+                        title: '保存失败',
+                        duration: 800
+                    })
+                } else {
+                    wx.showToast({
+                        title: '保存成功',
+                        duration: 800
+                    })
+                    setTimeout(() => {
+                        wx.redirectTo({
+                            url: '/pages/index/index'
+                        })
+                    }, 1000)
+                }
+                
+            }
         })
+    },
+
+    onLoad: function (options) {
+        let me = this
+        wx.request({
+            url: baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
+            data: {
+                openId: wx.getStorageSync("openId")
+            },
+            method: "POST",
+            header: {
+                'content-type': 'application/json' // 默认值
+            },
+            success(res) {
+                //把code存起来
+                console.log(res)
+                let tokens = []
+                if (res.data.code != 0) {
+                    tokens = []
+                } else {
+                    tokens = res.data.obj.mfaList
+                }
+                if (!tokens) {
+                    tokens = [];
+                }
+                let index = options.index;
+                let token = tokens[index];
+                console.log("`11111`", tokens)
+                me.setData({
+                    index,
+                    token,
+                    tokens,
+                    issuer: token.issuer,
+                    account: token.account
+                })
+            }
+        })
+
     },
     /**
      * 输入框获得焦点 handle
      * @param event
      */
     focusHandle: function (event) {
+        console.log(event,"event")
         const element = event.currentTarget.dataset.element
+        console.log(this.data)
         if (element === 'issuer') {
             this.setData({
-                issuerInput: true
+                issuerInput: true,
+                issuer: event.detail.value
             })
         }
         if (element === 'account') {
             this.setData({
-                accountInput: true
+                accountInput: true,
+                account: event.detail.value
             })
         }
 
@@ -52,12 +126,14 @@ Page({
         const element = event.currentTarget.dataset.element
         if (element === 'issuer') {
             this.setData({
-                issuerInput: false
+                issuerInput: false,
+                issuer: event.detail.value
             })
         }
         if (element === 'account') {
             this.setData({
-                accountInput: false
+                accountInput: false,
+                account: event.detail.value
             })
         }
     },
@@ -111,18 +187,10 @@ Page({
         token.issuer = this.data.issuer;
         token.account = this.data.account;
         tokens[index] = token;
-        let result = this.updateTokenStorage(tokens);
-        if (result) {
-            wx.showToast({
-                title: '保存成功',
-                duration: 800
-            })
-            setTimeout(() => {
-                wx.redirectTo({
-                    url: '/pages/index/index'
-                })
-            }, 1000)
-        }
+
+        //此处更新数据库
+        this.updateToken(token)
+
     },
     cancel: function () {
         wx.navigateBack()
@@ -155,8 +223,7 @@ Page({
     /**
      * 生命周期函数--监听页面显示
      */
-    onShow: function () {
-    },
+    onShow: function () {},
 
     /**
      * 生命周期函数--监听页面隐藏
