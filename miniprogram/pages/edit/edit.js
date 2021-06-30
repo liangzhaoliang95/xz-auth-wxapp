@@ -16,11 +16,107 @@ Page({
         issuer: '',
         account: '',
         token: {},
-        tokens: [],
         issuerInput: false,
-        accountInput: false
+        accountInput: false,
+        add:false
     },
+    addToken: function () {
+        let token = this.data.token
 
+        let flag = this.checkTokenIsExist2(token);
+        if (flag) {
+            //已存在 不添加
+            wx.showToast({
+                title: '此秘钥已存在',
+            })
+            return;
+        } else {
+            //执行添加操作
+            wx.request({
+                url: config.baseUrl + '/mfa/addToken', //仅为示例，并非真实的接口地址
+                data: {
+                    openId: wx.getStorageSync("openId"),
+                    mfa: token
+                },
+                method: "POST",
+                header: {
+                    'content-type': 'application/json' // 默认值
+                },
+                success(res) {
+                    //把code存起来
+                    console.log(res)
+                    if (res.data.code != 0) {
+                        wx.showToast({
+                            title: '此秘钥添加失败，请重试',
+                        })
+                    } else {
+                        wx.showToast({
+                            title: '保存成功',
+                            duration: 800
+                        })
+                        setTimeout(() => {
+                            wx.redirectTo({
+                                url: '/pages/index/index'
+                            })
+                        }, 1000)
+                    }
+
+
+                }
+            })
+        }
+    },
+    showToken: function (secret,account) {
+        let issuer = ""
+        this.setData({
+            issuer: issuer,
+            account: account,
+            add:true,
+            token:{
+                issuer,  
+                account,
+                secret,
+                logo_url: '../../static/logo/github.png'
+            }
+        })
+        let me = this
+        if (!secret || !account) {
+            wx.showModal({
+                title: '错误',
+                content: '不是合法的 TOTP 码',
+                showCancel: false,
+            });
+            return;
+        } else if (null == TOTP.now(secret)) {
+            wx.showModal({
+                title: '错误',
+                content: 'secret 不合法',
+                showCancel: false,
+            });
+            return;
+        }
+        let token = {
+            secret: secret,
+            issuer: issuer,
+            account: account,
+            logo_url: '../../static/logo/github.png'
+        }
+
+        let flag = this.checkTokenIsExist2(token);
+        if (flag) {
+            //已存在 不添加
+            wx.showToast({
+                title: '此秘钥已存在',
+            })
+            setTimeout(() => {
+                wx.redirectTo({
+                    url: '/pages/index/index'
+                })
+            }, 1000)
+        } 
+
+
+    },
     /**
      * 生命周期函数--监听页面加载
      */
@@ -58,42 +154,62 @@ Page({
             }
         })
     },
-
-    onLoad: function (options) {
-        let me = this
+    checkTokenIsExist2: function () {
+        let flag = false
         wx.request({
-            url: baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
+            url: config.baseUrl + '/mfa/checkTokenExist', //仅为示例，并非真实的接口地址
             data: {
-                openId: wx.getStorageSync("openId")
+                openId: wx.getStorageSync("openId"),
+                mfa: this.data.token
             },
             method: "POST",
             header: {
                 'content-type': 'application/json' // 默认值
             },
             success(res) {
-                //把code存起来
-                console.log(res)
-                let tokens = []
-                if (res.data.code != 0) {
-                    tokens = []
-                } else {
-                    tokens = res.data.obj.mfaList
+                if (res.data.code == 0) {
+                    flag = true
                 }
-                if (!tokens) {
-                    tokens = [];
-                }
-                let index = options.index;
-                let token = tokens[index];
-                console.log("`11111`", tokens)
-                me.setData({
-                    index,
-                    token,
-                    tokens,
-                    issuer: token.issuer,
-                    account: token.account
-                })
             }
         })
+        return flag;
+    },
+    onLoad: function (options) {
+        console.log(options)
+        let me = this
+        if(options.add){
+            let {secret,account} = options
+            me.showToken(secret,account)
+        } else {
+            //编辑
+            wx.request({
+                url: baseUrl + '/mfa/getToken', //仅为示例，并非真实的接口地址
+                data: {
+                    openId: wx.getStorageSync("openId"),
+                    _id:options._id
+                },
+                method: "POST",
+                header: {
+                    'content-type': 'application/json' // 默认值
+                },
+                success(res) {
+                    let token = {}
+                    if (res.data.code != 0) {
+                        wx.showToast({
+                          title: '获取失败',
+                        })
+                    } else {
+                        token = res.data.obj
+                    }
+                    me.setData({
+                        token,
+                        issuer: token.issuer,
+                        account: token.account
+                    })
+                }
+            })
+        }
+        
 
     },
     /**
@@ -181,15 +297,20 @@ Page({
      * 保存更新
      */
     save: function () {
-        let index = this.data.index
-        let tokens = this.data.tokens
+
+
         let token = this.data.token;
         token.issuer = this.data.issuer;
         token.account = this.data.account;
-        tokens[index] = token;
-
+        let add = this.data.add
+        if(add) {
+            this.addToken()
+        } else{
         //此处更新数据库
         this.updateToken(token)
+        }
+
+
 
     },
     cancel: function () {

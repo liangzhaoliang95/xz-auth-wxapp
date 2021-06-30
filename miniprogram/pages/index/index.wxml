@@ -1,3 +1,11 @@
+<view class="time " >
+        倒计时: 
+        <view class="{{countdown <=5 ? 'text-red':''}}">
+            {{countdown}} 
+        </view>
+          秒
+    </view>
+
 <view class="container" wx:for="{{tokens}}" wx:key="index" data-index="{{index}}" bind:longpress="tokenOperation">
     <!-- 账户信息区域 -->
     <view class="account-container">
@@ -28,7 +36,7 @@
 </view>
 <view class="operation-container">
     <view class="add" bindtap="clickAdd">
-        <text>添加</text>
+        <text>扫码添加</text>
     </view>
 </view>
 

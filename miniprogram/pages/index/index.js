@@ -1,6 +1,8 @@
 const TOTP = require('../../utils/totp')
 let util = require('../../utils/util')
 const config = require("../../config")
+
+
 const baseUrl = config.baseUrl
 Page({
 
@@ -9,7 +11,8 @@ Page({
      */
     data: {
         current_index: 0,
-        tokens: []
+        tokens: [],
+        countdown:0
     },
 
     /**
@@ -69,7 +72,12 @@ Page({
      */
     onShow: function () {
         const timer = setInterval(() => {
+  
             let i = util.getSeconds() % 30;
+            this.setData({
+                countdown:30-i
+            })
+
             if (i % 5 === 0) {
                 if (i === 0) {
                     this.updateCode();
@@ -86,11 +94,14 @@ Page({
      */
     updateCode: function () {
         const tokens = this.data.tokens
+        console.log(tokens,23)
         if (!tokens) {
             return;
         }
         for (let i = 0; i < tokens.length; i++) {
+            
             tokens[i].code = TOTP.now(tokens[i].secret);
+            console.log(tokens[i].code)
         }
         this.setData({
             tokens
@@ -105,8 +116,13 @@ Page({
             scanType: ['qrCode'],
             success: res => {
                 //此处改成写入数据库
-
-                self.addToken(res.result)
+                //先弹出编辑页再保存
+                const secret = util.getQueryByName(res.result, "secret");
+                const account = util.getAccount(res.result)
+                wx.navigateTo({
+                    url: '/pages/edit/edit?add=true&secret=' + secret + "&account=" + account
+                })
+                //self.addToken(res.result)
             },
             fail: error => {
                 console.log("失败了", error)
@@ -129,8 +145,9 @@ Page({
                     self.deleteToke(index)
                 }
                 if (res.tapIndex === 1) {
+                    let _id = self.data.tokens[index]._id
                     wx.navigateTo({
-                        url: '/pages/edit/edit?index=' + index
+                        url: '/pages/edit/edit?index=' + index + "&_id="+_id
                     })
                 }
             }
@@ -163,7 +180,8 @@ Page({
                 }
                 me.setData({
                     current_index: Math.floor(second / 5),
-                    tokens: tokens
+                    tokens: tokens,
+                    countdown:second
                 });
                 me.updateCode()
             }
