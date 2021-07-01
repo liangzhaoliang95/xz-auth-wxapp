@@ -26,7 +26,6 @@ Page({
         if(wx.getStorageSync('openId') == "") {
             wx.login({
                 success: res => {
-                  console.log(res)
             wx.request({
                 url: baseUrl + '/usr/nc/doLogin', //仅为示例，并非真实的接口地址
                 data: {
@@ -38,7 +37,6 @@ Page({
                 },
                 success (res) {
                   //把code存起来
-                  console.log(res,1)
                   if(res.data.code !=0 ){
                     wx.showToast({
                       title: '密码错误',
@@ -94,14 +92,11 @@ Page({
      */
     updateCode: function () {
         const tokens = this.data.tokens
-        console.log(tokens,23)
         if (!tokens) {
             return;
         }
         for (let i = 0; i < tokens.length; i++) {
-            
             tokens[i].code = TOTP.now(tokens[i].secret);
-            console.log(tokens[i].code)
         }
         this.setData({
             tokens
@@ -125,7 +120,7 @@ Page({
                 //self.addToken(res.result)
             },
             fail: error => {
-                console.log("失败了", error)
+
             }
 
         })
@@ -168,8 +163,7 @@ Page({
                 'content-type': 'application/json' // 默认值
             },
             success(res) {
-                //把code存起来
-                console.log(res)
+
                 if (res.data.code != 0) {
                     tokens = []
                 } else {
@@ -213,8 +207,7 @@ Page({
                             'content-type': 'application/json' // 默认值
                         },
                         success(res) {
-                            //把code存起来
-                            console.log(res)
+
                             if (res.data.code != 0) {
                                 wx.showToast({
                                   title: '删除失败',
@@ -303,8 +296,7 @@ Page({
                     'content-type': 'application/json' // 默认值
                 },
                 success(res) {
-                    //把code存起来
-                    console.log(res)
+
                     if (res.data.code != 0) {
                         wx.showToast({
                             title: '此秘钥添加失败，请重试',
@@ -352,8 +344,7 @@ Page({
                 'content-type': 'application/json' // 默认值
             },
             success(res) {
-                //把code存起来
-                console.log(res)
+
                 if (res.data.code == 0) {
                     flag = true
                 }

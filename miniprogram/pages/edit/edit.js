@@ -1,12 +1,8 @@
 const config = require("../../config")
 const TOTP = require('../../utils/totp')
-let util = require('../../utils/util')
 const baseUrl = config.baseUrl
 Page({
-    getAllToken: function () {
 
-        return tokens
-    },
 
     /**
      * 页面的初始数据
@@ -44,7 +40,6 @@ Page({
                 },
                 success(res) {
                     //把code存起来
-                    console.log(res)
                     if (res.data.code != 0) {
                         wx.showToast({
                             title: '此秘钥添加失败，请重试',
@@ -132,8 +127,6 @@ Page({
                 'content-type': 'application/json' // 默认值
             },
             success(res) {
-                //把code存起来
-                console.log(res)
                 if (res.data.code != 0) {
                     wx.showToast({
                         title: '保存失败',
@@ -175,7 +168,6 @@ Page({
         return flag;
     },
     onLoad: function (options) {
-        console.log(options)
         let me = this
         if(options.add){
             let {secret,account} = options
@@ -217,9 +209,7 @@ Page({
      * @param event
      */
     focusHandle: function (event) {
-        console.log(event,"event")
         const element = event.currentTarget.dataset.element
-        console.log(this.data)
         if (element === 'issuer') {
             this.setData({
                 issuerInput: true,
@@ -257,20 +247,37 @@ Page({
      * 选择图片
      */
     chooseImage: function () {
+        let token = this.data.token
+        let me = this
         wx.chooseImage({
             count: 1,
             sourceType: ['album'],
             sizeType: ['original'],
             success: (res) => {
                 let filePath = res.tempFilePaths[0]
-                let isPng = this.isPng(filePath);
-                if (isPng) {
-                    let token = this.data.token;
-                    token.logo_url = filePath;
-                    this.setData({
-                        token
+                // let isPng = this.isPng(filePath);
+                //TODO 替换成图床
+                wx.uploadFile({
+                  filePath: filePath,
+                  name: 'image',
+                  url: 'https://legacy-service.example.invalid/api/upload',
+                  success: function(res){
+                    let data = JSON.parse(res.data)
+                     token.logo_url = data.data.url;
+                    me.setData({
+                                token
                     })
-                }
+                  },
+                  fail: function(res){
+                  }
+                })
+                // if (isPng) {
+                //     let token = this.data.token;
+                //     token.logo_url = filePath;
+                //     this.setData({
+                //         token
+                //     })
+                // }
             }
         })
     },
@@ -315,24 +322,6 @@ Page({
     },
     cancel: function () {
         wx.navigateBack()
-    },
-    /**
-     * 更新本地缓存
-     * @param tokens
-     * @returns {boolean}
-     */
-    updateTokenStorage: function (tokens) {
-        if (!tokens) {
-            return false;
-        }
-        wx.setStorage({
-            key: 'tokens',
-            data: tokens,
-            fail: () => {
-                return false;
-            }
-        });
-        return true;
     },
     /**
      * 生命周期函数--监听页面初次渲染完成

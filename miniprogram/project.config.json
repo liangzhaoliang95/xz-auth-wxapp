@@ -37,7 +37,7 @@
     "minifyWXSS": true
   },
   "compileType": "miniprogram",
-  "libVersion": "2.3.2",
+  "libVersion": "2.14.4",
   "appid": "wx49424832e18903ad",
   "projectname": "xz-mfa",
   "debugOptions": {
