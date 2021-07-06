@@ -234,15 +234,17 @@ Page({
     copyCode: function (event) {
         const index = event.currentTarget.dataset.index
         const code = this.data.tokens[index].code;
-        wx.setClipboardData({
-            data: code,
-            success: () => {
-                wx.showToast({
-                    title: '验证码已复制',
-                    icon: 'success'
-                })
-            }
-        })
+        wx.showShareMenu({
+            withShareTicket: true,
+            menus: ['shareAppMessage', 'shareTimeline']
+          })
+        // wx.setClipboardData({
+        //     data: code,
+        //     success: () => {
+
+                
+        //     }
+        // })
     },
     /**
      * 识别 url 获取相关参数写入 token
@@ -309,14 +311,6 @@ Page({
                 }
             })
         }
-        // let result = this.updateTokenStorage(tokens);
-        // if (!result) {
-        //     wx.showModal({
-        //         title: '错误',
-        //         content: '更新数据发生异常',
-        //         showCancel: false,
-        //     })
-        // }
         this.updateCode()
         wx.showToast({
             title: '密钥已保存',
@@ -353,25 +347,6 @@ Page({
         return flag;
     },
     /**
-     * 更新本地缓存和 data 里面的 tokens 值
-     * @param tokens
-     * @returns {boolean} 成功返回 true 失败返回 false
-     */
-    updateTokenStorage: function (tokens) {
-        if (!tokens) {
-            return false;
-        }
-        try {
-            wx.setStorageSync("tokens", tokens);
-        } catch (error) {
-            return false;
-        }
-        this.setData({
-            tokens
-        })
-        return true;
-    },
-    /**
      * 生命周期函数--监听页面隐藏
      */
     onHide: function () {
@@ -389,7 +364,7 @@ Page({
      * 页面相关事件处理函数--监听用户下拉动作
      */
     onPullDownRefresh: function () {
-        this.getAllToken()
+        this.onRefresh()
     },
 
     /**
@@ -404,5 +379,24 @@ Page({
      */
     onShareAppMessage: function () {
 
-    }
+    },
+    onRefresh(){
+        //在当前页面显示导航条加载动画
+        //显示 loading 提示框。需主动调用 wx.hideLoading 才能关闭提示框
+        wx.showLoading({
+          title: '刷新中...',
+          success:function(){
+            
+          }
+        })
+        wx.showNavigationBarLoading(); 
+        let me = this
+        setTimeout(function () {
+            me.getAllToken();
+            wx.stopPullDownRefresh();
+            wx.hideNavigationBarLoading()
+            wx.hideLoading()
+          }, 1000)
+       
+      },
 })
