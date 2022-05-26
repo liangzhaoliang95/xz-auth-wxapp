@@ -260,10 +260,10 @@ Page({
                 wx.uploadFile({
                   filePath: filePath,
                   name: 'image',
-                  url: 'https://legacy-service.example.invalid/api/upload',
+                  url: config.baseUrl + '/mfa/uploadPic',
                   success: function(res){
                     let data = JSON.parse(res.data)
-                     token.logo_url = data.data.url;
+                     token.logo_url = data.obj.url;
                     me.setData({
                                 token
                     })

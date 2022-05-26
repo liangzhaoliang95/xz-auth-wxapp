@@ -23,7 +23,7 @@ Page({
         //此处改成网络请求，存储两步验证信息
         //let tokens = wx.getStorageSync('tokens');
         let me = this
-        if(wx.getStorageSync('openId') == "") {
+        if(wx.getStorageSync('openId')=="") {
             wx.login({
                 success: res => {
             wx.request({
@@ -151,35 +151,46 @@ Page({
 
     getAllToken: function(){
         const second = util.getSeconds() % 30;
-        let tokens = []
+        let tokens = wx.getStorageSync('tokens') || []
         let me = this 
-        wx.request({
-            url: config.baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
-            data: {
-                openId: wx.getStorageSync("openId")
-            },
-            method: "POST",
-            header: {
-                'content-type': 'application/json' // 默认值
-            },
-            success(res) {
-
-                if (res.data.code != 0) {
-                    tokens = []
-                } else {
-                    tokens = res.data.obj.mfaList
+        if (tokens.length) {
+            me.setData({
+                current_index: Math.floor(second / 5),
+                tokens: tokens,
+                countdown:second
+            });
+            me.updateCode()
+        } else {
+            wx.request({
+                url: config.baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
+                data: {
+                    openId: wx.getStorageSync("openId")
+                },
+                method: "POST",
+                header: {
+                    'content-type': 'application/json' // 默认值
+                },
+                success(res) {
+    
+                    if (res.data.code != 0) {
+                        tokens = []
+                    } else {
+                        tokens = res.data.obj.mfaList
+                    }
+                    if (!tokens) {
+                        tokens = [];
+                    }
+                    wx.setStorageSync('tokens',tokens)
+                    me.setData({
+                        current_index: Math.floor(second / 5),
+                        tokens: tokens,
+                        countdown:second
+                    });
+                    me.updateCode()
                 }
-                if (!tokens) {
-                    tokens = [];
-                }
-                me.setData({
-                    current_index: Math.floor(second / 5),
-                    tokens: tokens,
-                    countdown:second
-                });
-                me.updateCode()
-            }
-        })
+            })
+        }
+        
     },
 
     /**
@@ -392,6 +403,7 @@ Page({
         wx.showNavigationBarLoading(); 
         let me = this
         setTimeout(function () {
+            wx.removeStorageSync('tokens')
             me.getAllToken();
             wx.stopPullDownRefresh();
             wx.hideNavigationBarLoading()
