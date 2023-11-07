@@ -4,7 +4,7 @@
             {{countdown}} 
         </view>
           秒
-    </view>
+</view>
 
 <view class="container" wx:for="{{tokens}}" wx:key="index" data-index="{{index}}" bind:longpress="tokenOperation">
     <!-- 账户信息区域 -->
@@ -37,6 +37,10 @@
 <view class="operation-container">
     <view class="add" bindtap="clickAdd">
         <text>扫码添加</text>
+    </view>
+    <view class="place"></view>
+    <view class="add" bindtap="refresh">
+        <text>刷新</text>
     </view>
 </view>
 

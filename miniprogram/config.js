@@ -1,5 +1,5 @@
 const conf = {
   //baseUrl:"https://local-service.example.invalid"
-  baseUrl:"https://wx.geekz.cn:81"
+  baseUrl:"https://legacy-service.example.invalid"
 }
 module.exports = conf

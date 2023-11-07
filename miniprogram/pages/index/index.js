@@ -127,6 +127,27 @@ Page({
 
     },
     /**
+     * 主动刷新
+     */
+    refresh: function () {
+        wx.showLoading({
+            title: '刷新中...',
+            success:function(){
+              
+            }
+          })
+          wx.showNavigationBarLoading(); 
+        let me = this
+        setTimeout(function () {
+            wx.removeStorageSync('tokens')
+            me.getAllToken();
+            wx.stopPullDownRefresh();
+            wx.hideNavigationBarLoading()
+            wx.hideLoading()
+          }, 1000)
+
+    },
+    /**
      * 长按对 token 进行操作
      * @param event 长按事件
      */
