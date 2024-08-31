@@ -133,7 +133,7 @@ Page({
         wx.showLoading({
             title: '刷新中...',
             success:function(){
-              
+              alert(666)
             }
           })
           wx.showNavigationBarLoading(); 
@@ -265,18 +265,24 @@ Page({
      */
     copyCode: function (event) {
         const index = event.currentTarget.dataset.index
-        const code = this.data.tokens[index].code;
-        wx.showShareMenu({
-            withShareTicket: true,
-            menus: ['shareAppMessage', 'shareTimeline']
-          })
-        // wx.setClipboardData({
-        //     data: code,
-        //     success: () => {
-
-                
-        //     }
-        // })
+        const self = this
+        const code = self.data.tokens[index].code;
+        wx.setClipboardData({
+            data: code,
+            success: function (res) {
+              wx.showToast({
+                title: '复制成功',
+            icon: 'none'
+              });
+            },
+            fail:function(res){
+              wx.showToast({
+                title: '复制失败',
+            icon: 'none'
+              });
+            }
+  
+        })
     },
     /**
      * 识别 url 获取相关参数写入 token
