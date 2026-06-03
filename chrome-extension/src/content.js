@@ -27,6 +27,7 @@ const MFA_INPUT_SELECTORS = [
 
 const INJECTED_ATTR = 'data-xzauth-injected';
 const BUTTON_CLASS = 'xzauth-fill-btn';
+const SYSTEM_RULE_MATCH_MAP = window.systemRuleMatchMap || {};
 
 // 注入样式（只注入一次）
 function injectStyle() {
@@ -37,39 +38,61 @@ function injectStyle() {
     .${BUTTON_CLASS} {
       position: absolute;
       z-index: 9999;
-      background: #1a73e8;
-      color: #fff;
-      border: none;
-      border-radius: 6px;
-      padding: 4px 10px;
+      background: linear-gradient(180deg, #3a3a3a, #2b2b2b);
+      color: #f5f5f5;
+      border: 1px solid #4a4a4a;
+      border-radius: 10px;
+      padding: 6px 12px;
       font-size: 12px;
       cursor: pointer;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+      box-shadow: 0 10px 24px rgba(0,0,0,0.22);
       white-space: nowrap;
       line-height: 1.4;
       font-family: -apple-system, sans-serif;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
     }
-    .${BUTTON_CLASS}:hover { background: #1558b0; }
+    .${BUTTON_CLASS}:hover {
+      background: linear-gradient(180deg, #434343, #323232);
+      border-color: #5e5e5e;
+      transform: translateY(-1px);
+    }
+    .${BUTTON_CLASS}:active {
+      transform: translateY(0);
+    }
+    .${BUTTON_CLASS} svg {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
 
     .xzauth-picker {
       position: fixed;
       z-index: 10000;
-      background: #fff;
-      border: 1px solid #ddd;
-      border-radius: 10px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+      background: rgba(43, 43, 43, 0.98);
+      border: 1px solid #4a4a4a;
+      border-radius: 14px;
+      box-shadow: 0 18px 42px rgba(0,0,0,0.34);
       min-width: 200px;
       overflow: hidden;
       font-family: -apple-system, sans-serif;
       display: flex;
       flex-direction: column;
+      backdrop-filter: blur(12px);
     }
     .xzauth-picker-header {
       padding: 8px 12px;
       font-size: 12px;
-      color: #666;
-      border-bottom: 1px solid #f0f0f0;
-      background: #fafafa;
+      color: #b9b9b9;
+      border-bottom: 1px solid #464646;
+      background: linear-gradient(180deg, #353535, #2e2e2e);
       flex-shrink: 0;
     }
     .xzauth-picker-body {
@@ -78,26 +101,63 @@ function injectStyle() {
       overscroll-behavior: contain;
     }
     .xzauth-picker-body::-webkit-scrollbar { width: 4px; }
-    .xzauth-picker-body::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px; }
-    .xzauth-picker-body::-webkit-scrollbar-thumb:hover { background: #aaa; }
+    .xzauth-picker-body::-webkit-scrollbar-thumb { background: #666; border-radius: 2px; }
+    .xzauth-picker-body::-webkit-scrollbar-thumb:hover { background: #7a7a7a; }
     .xzauth-picker-item {
       padding: 10px 12px;
       cursor: pointer;
       font-size: 13px;
-      color: #333;
-      border-bottom: 1px solid #f5f5f5;
+      color: #f1f1f1;
+      border-bottom: 1px solid #414141;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .xzauth-picker-item:last-child { border-bottom: none; }
+    .xzauth-picker-item:hover { background: #363636; }
+    .xzauth-picker-item.match-first {
+      background: #323842;
+    }
+    .xzauth-picker-logo,
+    .xzauth-picker-logo-placeholder {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .xzauth-picker-logo {
+      object-fit: cover;
+      display: block;
+      background: #fff;
+      border: 1px solid #4f4f4f;
+    }
+    .xzauth-picker-logo-placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #4a4a4a, #2b2b2b);
+      color: #d2d2d2;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .xzauth-picker-copy {
+      min-width: 0;
       display: flex;
       flex-direction: column;
       gap: 2px;
+      flex: 1;
     }
-    .xzauth-picker-item:last-child { border-bottom: none; }
-    .xzauth-picker-item:hover { background: #f0f4ff; }
     .xzauth-picker-item .pi-account { font-weight: 500; }
-    .xzauth-picker-item .pi-issuer { font-size: 11px; color: #999; }
+    .xzauth-picker-item .pi-issuer { font-size: 11px; color: #9b9b9b; }
+    .xzauth-picker-item .pi-match {
+      margin-top: 2px;
+      font-size: 10px;
+      color: #87b5ff;
+    }
     .xzauth-picker-empty {
       padding: 16px 12px;
       text-align: center;
-      color: #999;
+      color: #9f9f9f;
       font-size: 13px;
     }
   `;
@@ -111,7 +171,14 @@ function injectButton(input) {
 
   const btn = document.createElement('button');
   btn.className = BUTTON_CLASS;
-  btn.textContent = '🔐 填入';
+  btn.innerHTML = `
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7 10V7a5 5 0 0 1 10 0v3"></path>
+      <rect x="5" y="10" width="14" height="10" rx="2"></rect>
+      <path d="M12 14v2"></path>
+    </svg>
+    <span>MFA填入</span>
+  `;
   btn.type = 'button';
 
   // 定位：跟随输入框，放在右侧；右侧超出视口则放到下方
@@ -200,20 +267,35 @@ function injectButton(input) {
 function buildPicker(tokens, input, btn) {
   const el = document.createElement('div');
   el.className = 'xzauth-picker';
+  const hostname = getCurrentHostname();
+  const rankedTokens = rankTokensByHostname(tokens, hostname);
 
-  if (!tokens.length) {
+  if (!rankedTokens.length) {
     el.innerHTML = `
       <div class="xzauth-picker-header">🔐 XZ Auth</div>
       <div class="xzauth-picker-empty">暂无密钥，请先在插件中添加</div>`;
     return el;
   }
 
-  let html = '<div class="xzauth-picker-header">选择账号自动填入</div>';
+  let html = `<div class="xzauth-picker-header">${hostname ? `XZ-MFA自动填入，已优先显示匹配 ${escHtml(hostname)} 的条目` : '选择账号自动填入'}</div>`;
   html += '<div class="xzauth-picker-body">';
-  tokens.forEach((t, i) => {
-    html += `<div class="xzauth-picker-item" data-index="${i}">
-      <span class="pi-account">${escHtml(t.account || t.issuer || 'Unknown')}</span>
-      ${t.issuer ? `<span class="pi-issuer">${escHtml(t.issuer)}</span>` : ''}
+  rankedTokens.forEach((entry, i) => {
+    const t = entry.token;
+    const logoUrl = getTokenLogoUrl(t);
+    const titleText = t.issuer || t.system_match_key || 'Unknown';
+    const subtitleText = t.account || '';
+    const logoHtml = logoUrl
+      ? `<img class="xzauth-picker-logo" src="${escHtml(logoUrl)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
+      : '';
+    const placeholder = `<div class="xzauth-picker-logo-placeholder" style="${logoUrl ? 'display:none' : 'display:flex'}">${escHtml(getTokenInitial(t))}</div>`;
+    html += `<div class="xzauth-picker-item${entry.matched ? ' match-first' : ''}" data-index="${i}">
+      ${logoHtml}
+      ${placeholder}
+      <div class="xzauth-picker-copy">
+        <span class="pi-account">${escHtml(titleText)}</span>
+        ${subtitleText ? `<span class="pi-issuer">${escHtml(subtitleText)}</span>` : ''}
+        ${entry.matched ? '<span class="pi-match">当前域名匹配</span>' : ''}
+      </div>
     </div>`;
   });
   html += '</div>';
@@ -223,7 +305,7 @@ function buildPicker(tokens, input, btn) {
     item.addEventListener('click', async (e) => {
       e.stopPropagation();
       const idx = parseInt(item.dataset.index);
-      const token = tokens[idx];
+      const token = rankedTokens[idx].token;
 
       // 通过 background 获取验证码（background 有完整 TOTP 实现）
       const response = await new Promise(resolve => {
@@ -243,6 +325,70 @@ function buildPicker(tokens, input, btn) {
   });
 
   return el;
+}
+
+function getCurrentHostname() {
+  try {
+    return (window.location && window.location.hostname ? window.location.hostname : '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function normalizeKeywords(match) {
+  if (!Array.isArray(match)) return [];
+  return match.flatMap(item => String(item || '').split(','))
+    .map(item => item.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function resolveTokenRule(token) {
+  if (!token) return null;
+  if (token.system_match_key && SYSTEM_RULE_MATCH_MAP[token.system_match_key]) {
+    return SYSTEM_RULE_MATCH_MAP[token.system_match_key];
+  }
+
+  const haystack = `${token.issuer || ''} ${token.account || ''}`.toLowerCase();
+  if (!haystack.trim()) return null;
+
+  for (const [key, rule] of Object.entries(SYSTEM_RULE_MATCH_MAP)) {
+    const candidates = [
+      key.toLowerCase(),
+      String(rule.name || '').toLowerCase(),
+      ...normalizeKeywords(rule.match)
+    ].filter(Boolean);
+    if (candidates.some(candidate => haystack.includes(candidate))) {
+      return rule;
+    }
+  }
+
+  return null;
+}
+
+function getTokenMatchKeywords(token) {
+  const rule = resolveTokenRule(token);
+  return rule ? normalizeKeywords(rule.match) : [];
+}
+
+function rankTokensByHostname(tokens, hostname) {
+  return (tokens || []).map((token, index) => {
+    const matched = hostname
+      ? getTokenMatchKeywords(token).some(keyword => hostname.includes(keyword))
+      : false;
+    return { token, index, matched };
+  }).sort((a, b) => {
+    if (a.matched !== b.matched) return a.matched ? -1 : 1;
+    return a.index - b.index;
+  });
+}
+
+function getTokenLogoUrl(token) {
+  return token && token.logo_url ? token.logo_url : '';
+}
+
+function getTokenInitial(token) {
+  const text = token && (token.issuer || token.account || token.system_match_key || '?');
+  return String(text).charAt(0).toUpperCase();
 }
 
 // 填充输入框（触发 React/Vue 等框架的事件）
