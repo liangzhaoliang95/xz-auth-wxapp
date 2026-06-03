@@ -3,13 +3,15 @@
  */
 
 let tokens = [];
-let editingId = null; // null = 新增，非 null = 编辑
+let editingId = null;
 let timerHandle = null;
+let longPressTimer = null;
+let activeMenuIndex = null;
 
 // ---- DOM 引用 ----
 const tokenList    = document.getElementById('token-list');
-const openidSection = document.getElementById('openid-section');
-const openidInput  = document.getElementById('openid-input');
+const tokenSection = document.getElementById('token-section');
+const authSection  = document.getElementById('auth-section');
 const modalOverlay = document.getElementById('modal-overlay');
 const modalTitle   = document.getElementById('modal-title');
 const inputSecret  = document.getElementById('input-secret');
@@ -17,6 +19,23 @@ const inputAccount = document.getElementById('input-account');
 const inputIssuer  = document.getElementById('input-issuer');
 const errSecret    = document.getElementById('err-secret');
 const errAccount   = document.getElementById('err-account');
+const btnAdd       = document.getElementById('btn-add');
+const btnRefresh   = document.getElementById('btn-refresh');
+const btnLogout    = document.getElementById('btn-logout');
+const countdownBanner = document.getElementById('countdown-banner');
+const countdownSeconds = document.getElementById('countdown-seconds');
+
+// ---- 输入校验 ----
+function validateLoginName(v) {
+  if (v.length < 6 || v.length > 18) return '用户名须为 6-18 位';
+  return '';
+}
+
+function validatePassword(v) {
+  if (!/[a-zA-Z]/.test(v) || !/[0-9]/.test(v)) return '密码须包含字母和数字';
+  if (v.length < 6) return '密码不能少于 6 位';
+  return '';
+}
 
 // ---- Toast ----
 function showToast(msg, duration = 2000) {
@@ -26,35 +45,94 @@ function showToast(msg, duration = 2000) {
   setTimeout(() => el.classList.remove('show'), duration);
 }
 
-// ---- OpenID ----
-document.getElementById('btn-toggle-openid').addEventListener('click', () => {
-  const visible = openidSection.style.display !== 'none';
-  openidSection.style.display = visible ? 'none' : 'block';
-  if (!visible) {
-    API.getOpenId().then(id => { openidInput.value = id || ''; });
+// ---- 登录/注册 tabs ----
+document.querySelectorAll('.auth-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.auth-form').forEach(f => f.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('form-' + tab.dataset.tab).classList.add('active');
+    document.getElementById('auth-error').textContent = '';
+  });
+});
+
+document.getElementById('btn-login').addEventListener('click', async () => {
+  const loginName = document.getElementById('login-name').value.trim();
+  const password  = document.getElementById('login-password').value;
+  const errEl     = document.getElementById('auth-error');
+
+  if (!loginName || !password) { errEl.textContent = '请输入用户名和密码'; return; }
+
+  errEl.textContent = '';
+  try {
+    const res = await API.login(loginName, password);
+    if (res.code !== 0) { errEl.textContent = res.msg || '用户名或密码错误'; return; }
+    showAuthenticatedUI();
+    await loadTokens();
+    startTimer();
+  } catch {
+    errEl.textContent = '网络错误，请重试';
   }
 });
 
-document.getElementById('btn-save-openid').addEventListener('click', async () => {
-  const val = openidInput.value.trim();
-  if (!val) { showToast('请输入 OpenID'); return; }
-  await API.setOpenId(val);
-  openidSection.style.display = 'none';
-  showToast('OpenID 已保存');
-  loadTokens();
+document.getElementById('btn-register').addEventListener('click', async () => {
+  const loginName   = document.getElementById('reg-name').value.trim();
+  const password    = document.getElementById('reg-password').value;
+  const userName    = document.getElementById('reg-displayname').value.trim();
+  const errEl       = document.getElementById('auth-error');
+
+  const nameErr = validateLoginName(loginName);
+  if (nameErr) { errEl.textContent = nameErr; return; }
+  const pwErr = validatePassword(password);
+  if (pwErr) { errEl.textContent = pwErr; return; }
+
+  errEl.textContent = '';
+  try {
+    const res = await API.register(loginName, password, userName);
+    if (res.code !== 0) { errEl.textContent = res.msg || '注册失败'; return; }
+    const loginRes = await API.login(loginName, password);
+    if (loginRes.code !== 0) { errEl.textContent = '注册成功，请手动登录'; return; }
+    showToast('注册成功');
+    showAuthenticatedUI();
+    await loadTokens();
+    startTimer();
+  } catch {
+    errEl.textContent = '网络错误，请重试';
+  }
 });
+
+// ---- 退出登录 ----
+btnLogout.addEventListener('click', async () => {
+  if (!confirm('确定退出登录？')) return;
+  await API.clearToken();
+  showLoginUI();
+});
+
+// ---- UI 状态切换 ----
+function showLoginUI() {
+  authSection.style.display = 'block';
+  tokenSection.style.display = 'none';
+  btnAdd.style.display = 'none';
+  btnRefresh.style.display = 'none';
+  btnLogout.style.display = 'none';
+  countdownBanner.style.display = 'none';
+  hideTokenMenu();
+  if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+}
+
+function showAuthenticatedUI() {
+  authSection.style.display = 'none';
+  tokenSection.style.display = 'flex';
+  btnAdd.style.display = 'inline-flex';
+  btnRefresh.style.display = 'inline-flex';
+  btnLogout.style.display = 'inline-flex';
+  countdownBanner.style.display = 'flex';
+}
 
 // ---- 加载 & 渲染 ----
 async function loadTokens() {
   try {
-    const openId = await API.getOpenId();
-    if (!openId) {
-      // 没有 openId，展示引导
-      renderEmpty('请先点击右上角 ⚙️ 配置 OpenID');
-      return;
-    }
     tokens = await API.getAllTokens();
-    // 同步 token 缓存给 content script（供页面内填充按钮使用）
     chrome.storage.local.set({ tokens_cache: tokens });
     chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
       if (tabs[0]) {
@@ -63,15 +141,17 @@ async function loadTokens() {
     });
     renderTokens();
   } catch (e) {
-    renderEmpty('加载失败，请检查网络或 OpenID');
+    renderEmpty('加载失败，请检查网络');
   }
 }
 
 function renderEmpty(tip) {
   tokenList.innerHTML = `
     <div class="empty-tip">
-      <div class="empty-icon">🔑</div>
-      <div>${tip || '暂无验证码，点击下方按钮添加'}</div>
+      <div class="empty-icon">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 8.5a4.5 4.5 0 1 0-2.2 4l-5.8 5.8v2.2h2.2v-2.2h2.2v-2.2h2.2l1.4-1.4"/></svg>
+      </div>
+      <div>${tip || '暂无验证码，点击顶部按钮添加'}</div>
     </div>`;
 }
 
@@ -80,11 +160,12 @@ async function renderTokens() {
 
   const elapsed = TOTP.secondsElapsed();
   const remaining = TOTP.INTERVAL - elapsed;
-  const pct = (remaining / TOTP.INTERVAL) * 100;
   const expiring = remaining <= 5;
-
-  // 并行生成所有验证码
   const codes = await Promise.all(tokens.map(t => TOTP.now(t.secret)));
+  const expiredDots = Math.floor(elapsed / 5);
+  const dotColors = ['green', 'green', 'green', 'yellow', 'yellow', 'red'];
+  const editIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const deleteIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
   tokenList.innerHTML = tokens.map((t, i) => {
     const code = codes[i] || '------';
@@ -92,38 +173,38 @@ async function renderTokens() {
       ? `<img class="token-logo" src="${escHtml(t.logo_url)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">`
       : '';
     const initials = (t.issuer || t.account || '?')[0].toUpperCase();
+    const title = t.issuer || t.account || '未命名';
+    const subtitle = t.account || t.issuer || '';
+    const dotsHtml = dotColors.map((color, idx) =>
+      `<div class="countdown-dot ${idx >= expiredDots ? `active ${color}` : ''}" data-idx="${idx}"></div>`
+    ).join('');
     return `
       <div class="token-item" data-index="${i}">
         ${logoHtml}
         <div class="token-logo-placeholder" style="${t.logo_url ? 'display:none' : ''}">${initials}</div>
-        <div class="token-info">
-          <div class="token-issuer">${escHtml(t.issuer || '')}</div>
-          <div class="token-account">${escHtml(t.account || '')}</div>
-        </div>
-        <div class="token-code-area">
-          <div class="token-code${expiring ? ' expiring' : ''}" title="点击复制" data-index="${i}">${code}</div>
-          <div class="countdown-bar">
-            <div class="countdown-fill${expiring ? ' expiring' : ''}" style="width:${pct}%"></div>
+        <div class="token-main">
+          <div class="token-info">
+            <div class="token-title">${escHtml(title)}</div>
+            <div class="token-subtitle">${escHtml(subtitle)}</div>
           </div>
-        </div>
-        <div class="token-actions">
-          <button class="action-btn" title="编辑" data-action="edit" data-index="${i}">✏️</button>
-          <button class="action-btn delete" title="删除" data-action="delete" data-index="${i}">🗑️</button>
+          <div class="token-code-area">
+            <div class="token-code${expiring ? ' expiring' : ''}" title="点击复制" data-index="${i}">${code}</div>
+            <div class="token-code-footer">
+              <div class="countdown-dots">${dotsHtml}</div>
+              <div class="token-actions-menu${activeMenuIndex === i ? ' show' : ''}">
+                <div class="token-actions">
+                  <button class="action-btn" title="编辑" aria-label="编辑" data-action="edit" data-index="${i}">${editIcon}</button>
+                  <button class="action-btn delete" title="删除" aria-label="删除" data-action="delete" data-index="${i}">${deleteIcon}</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>`;
   }).join('');
 
-  // 绑定点击事件
-  tokenList.querySelectorAll('.token-code').forEach(el => {
-    el.addEventListener('click', () => copyCode(parseInt(el.dataset.index)));
-  });
-  tokenList.querySelectorAll('[data-action]').forEach(el => {
-    el.addEventListener('click', e => {
-      e.stopPropagation();
-      const idx = parseInt(el.dataset.index);
-      if (el.dataset.action === 'edit') openEditModal(idx);
-      if (el.dataset.action === 'delete') deleteToken(idx);
-    });
+  tokenList.querySelectorAll('.token-item').forEach((el, idx) => {
+    if (activeMenuIndex === idx) el.classList.add('menu-open');
   });
 }
 
@@ -131,13 +212,37 @@ function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function updateCountdownBanner() {
+  const remaining = TOTP.INTERVAL - TOTP.secondsElapsed();
+  countdownSeconds.textContent = String(remaining);
+  countdownSeconds.className = remaining <= 5 ? 'red' : remaining <= 15 ? 'yellow' : 'green';
+}
+
 // ---- 倒计时刷新 ----
 function startTimer() {
   if (timerHandle) clearInterval(timerHandle);
+  updateCountdownBanner();
   timerHandle = setInterval(() => {
+    updateCountdownBanner();
     if (tokens.length) renderTokens();
-    // 每整步更新 codes
   }, 1000);
+}
+
+function clearLongPressTimer() {
+  if (longPressTimer) {
+    clearTimeout(longPressTimer);
+    longPressTimer = null;
+  }
+}
+
+function showTokenMenu(idx) {
+  activeMenuIndex = idx;
+  renderTokens();
+}
+
+function hideTokenMenu() {
+  activeMenuIndex = null;
+  clearLongPressTimer();
 }
 
 // ---- 复制验证码 ----
@@ -150,7 +255,6 @@ async function copyCode(idx) {
     await navigator.clipboard.writeText(code);
     showToast('已复制：' + code);
   } catch {
-    // clipboard API 可能在 popup 中受限，回退
     const ta = document.createElement('textarea');
     ta.value = code;
     document.body.appendChild(ta);
@@ -251,20 +355,68 @@ document.getElementById('btn-modal-save').addEventListener('click', async () => 
 });
 
 // ---- 按钮绑定 ----
-document.getElementById('btn-add').addEventListener('click', openAddModal);
-document.getElementById('btn-refresh').addEventListener('click', async () => {
-  // 清除缓存，重新拉取
+btnAdd.addEventListener('click', openAddModal);
+btnRefresh.addEventListener('click', async () => {
   showToast('刷新中...');
   await loadTokens();
 });
 
+tokenList.addEventListener('pointerdown', e => {
+  const item = e.target.closest('.token-item');
+  if (!item || e.target.closest('[data-action]')) return;
+  clearLongPressTimer();
+  const idx = parseInt(item.dataset.index);
+  longPressTimer = setTimeout(() => {
+    showTokenMenu(idx);
+    longPressTimer = null;
+  }, 420);
+});
+
+['pointerup', 'pointerleave', 'pointercancel'].forEach(eventName => {
+  tokenList.addEventListener(eventName, clearLongPressTimer);
+});
+
+tokenList.addEventListener('click', e => {
+  const actionEl = e.target.closest('[data-action]');
+  if (actionEl) {
+    e.stopPropagation();
+    const idx = parseInt(actionEl.dataset.index);
+    if (actionEl.dataset.action === 'edit') openEditModal(idx);
+    if (actionEl.dataset.action === 'delete') deleteToken(idx);
+    hideTokenMenu();
+    return;
+  }
+
+  const codeEl = e.target.closest('.token-code');
+  if (codeEl) {
+    copyCode(parseInt(codeEl.dataset.index));
+    return;
+  }
+
+  const item = e.target.closest('.token-item');
+  if (item && activeMenuIndex !== parseInt(item.dataset.index)) {
+    hideTokenMenu();
+    renderTokens();
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.token-item')) {
+    if (activeMenuIndex !== null) {
+      hideTokenMenu();
+      renderTokens();
+    }
+  }
+});
+
 // ---- 初始化 ----
 (async () => {
-  await loadTokens();
-  startTimer();
-  // 检查是否已有 openId，没有则自动展开配置区
-  const openId = await API.getOpenId();
-  if (!openId) {
-    openidSection.style.display = 'block';
+  const token = await API.getToken();
+  if (token) {
+    showAuthenticatedUI();
+    await loadTokens();
+    startTimer();
+  } else {
+    showLoginUI();
   }
 })();

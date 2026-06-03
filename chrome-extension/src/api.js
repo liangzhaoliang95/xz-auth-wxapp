@@ -4,57 +4,91 @@
  */
 const API = (() => {
   const BASE_URL = 'https://wx.geekz.cn:81';
+  //const BASE_URL = 'http://127.0.0.1';
 
-  async function post(path, data) {
+  function getToken() {
+    return new Promise(resolve => {
+      chrome.storage.local.get('token', r => resolve(r.token || ''));
+    });
+  }
+
+  function setToken(token) {
+    return new Promise(resolve => {
+      chrome.storage.local.set({ token }, resolve);
+    });
+  }
+
+  function clearToken() {
+    return new Promise(resolve => {
+      chrome.storage.local.remove('token', resolve);
+    });
+  }
+
+  async function post(path, data, requireAuth = true) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (requireAuth) {
+      const token = await getToken();
+      if (token) headers['token'] = token;
+    }
     const resp = await fetch(BASE_URL + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(data)
     });
     return resp.json();
   }
 
-  function getOpenId() {
-    return new Promise(resolve => {
-      chrome.storage.local.get('openId', r => resolve(r.openId || ''));
+  async function uploadPic(file) {
+    const headers = {};
+    const token = await getToken();
+    if (token) headers['token'] = token;
+
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const resp = await fetch(BASE_URL + '/mfa/uploadPic', {
+      method: 'POST',
+      headers,
+      body: formData
     });
+    return resp.json();
   }
 
-  function setOpenId(openId) {
-    return new Promise(resolve => {
-      chrome.storage.local.set({ openId }, resolve);
-    });
+  async function login(loginName, password) {
+    const res = await post('/nc/doLogin', { loginName, password }, false);
+    if (res.code === 0 && res.obj && res.obj.token) {
+      await setToken(res.obj.token);
+    }
+    return res;
+  }
+
+  async function register(loginName, password, userName) {
+    return post('/nc/register', { loginName, password, userName }, false);
   }
 
   async function getAllTokens() {
-    const openId = await getOpenId();
-    if (!openId) return [];
-    const res = await post('/mfa/getAllToken', { openId });
+    const res = await post('/mfa/getAllToken', {});
     if (res.code !== 0) return [];
     return res.obj.mfaList || [];
   }
 
   async function addToken(token) {
-    const openId = await getOpenId();
-    return post('/mfa/addToken', { openId, mfa: token });
+    return post('/mfa/addToken', { mfa: token });
   }
 
   async function deleteToken(token) {
-    const openId = await getOpenId();
-    return post('/mfa/delToken', { openId, mfa: token });
+    return post('/mfa/delToken', { mfa: token });
   }
 
   async function editToken(token) {
-    const openId = await getOpenId();
-    return post('/mfa/editToken', { openId, mfa: token });
+    return post('/mfa/editToken', { mfa: token });
   }
 
-  async function getToken(id) {
-    const openId = await getOpenId();
-    const res = await post('/mfa/getToken', { openId, _id: id });
+  async function getTokenItem(id) {
+    const res = await post('/mfa/getToken', { _id: id });
     if (res.code !== 0) return null;
     return res.obj;
   }
 
-  return { getOpenId, setOpenId, getAllTokens, addToken, deleteToken, editToken, getToken };
+  return { getToken, setToken, clearToken, login, register, getAllTokens, addToken, deleteToken, editToken, getTokenItem, uploadPic };
 })();

@@ -32,6 +32,8 @@
     "tabs"
   ],
   "host_permissions": [
-    "https://wx.geekz.cn:81/*"
+    "https://wx.geekz.cn:81/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ]
 }
