@@ -7,6 +7,10 @@ let editingId = null;
 let timerHandle = null;
 let longPressTimer = null;
 let activeMenuIndex = null;
+let modalLogoUrl = '';
+let modalLogoUploading = false;
+let modalLogoTip = '';
+let modalSessionId = 0;
 
 // ---- DOM 引用 ----
 const tokenList    = document.getElementById('token-list');
@@ -24,6 +28,13 @@ const btnRefresh   = document.getElementById('btn-refresh');
 const btnLogout    = document.getElementById('btn-logout');
 const countdownBanner = document.getElementById('countdown-banner');
 const countdownSeconds = document.getElementById('countdown-seconds');
+const logoPreviewImage = document.getElementById('logo-preview-image');
+const logoPreviewPlaceholder = document.getElementById('logo-preview-placeholder');
+const logoUploadTip = document.getElementById('logo-upload-tip');
+const inputLogoFile = document.getElementById('input-logo-file');
+const btnLogoUpload = document.getElementById('btn-logo-upload');
+const btnLogoClear = document.getElementById('btn-logo-clear');
+const btnModalSave = document.getElementById('btn-modal-save');
 
 // ---- 输入校验 ----
 function validateLoginName(v) {
@@ -218,6 +229,36 @@ function updateCountdownBanner() {
   countdownSeconds.className = remaining <= 5 ? 'red' : remaining <= 15 ? 'yellow' : 'green';
 }
 
+function getLogoPlaceholderText() {
+  return (inputIssuer.value.trim() || inputAccount.value.trim() || '?')[0].toUpperCase();
+}
+
+function renderModalLogo() {
+  logoPreviewPlaceholder.textContent = getLogoPlaceholderText();
+  logoUploadTip.textContent = modalLogoTip;
+  btnLogoUpload.textContent = modalLogoUploading ? '上传中...' : (modalLogoUrl ? '更换图片' : '选择图片');
+  btnLogoUpload.disabled = modalLogoUploading;
+  btnLogoClear.disabled = modalLogoUploading || !modalLogoUrl;
+  btnModalSave.disabled = modalLogoUploading;
+
+  if (modalLogoUrl) {
+    logoPreviewImage.src = modalLogoUrl;
+    logoPreviewImage.style.display = 'block';
+    logoPreviewPlaceholder.style.display = 'none';
+  } else {
+    logoPreviewImage.removeAttribute('src');
+    logoPreviewImage.style.display = 'none';
+    logoPreviewPlaceholder.style.display = 'flex';
+  }
+}
+
+function setModalLogoState({ url = modalLogoUrl, uploading = modalLogoUploading, tip = modalLogoTip } = {}) {
+  modalLogoUrl = url;
+  modalLogoUploading = uploading;
+  modalLogoTip = tip;
+  renderModalLogo();
+}
+
 // ---- 倒计时刷新 ----
 function startTimer() {
   if (timerHandle) clearInterval(timerHandle);
@@ -282,6 +323,7 @@ async function deleteToken(idx) {
 
 // ---- 模态框 ----
 function openAddModal() {
+  modalSessionId += 1;
   editingId = null;
   modalTitle.textContent = '添加密钥';
   inputSecret.value = '';
@@ -291,11 +333,18 @@ function openAddModal() {
   inputIssuer.value = '';
   errSecret.textContent = '';
   errAccount.textContent = '';
+  inputLogoFile.value = '';
+  setModalLogoState({
+    url: '',
+    uploading: false,
+    tip: '支持上传后替换当前 logo'
+  });
   modalOverlay.classList.add('active');
   inputSecret.focus();
 }
 
 function openEditModal(idx) {
+  modalSessionId += 1;
   const t = tokens[idx];
   editingId = t._id;
   modalTitle.textContent = '编辑密钥';
@@ -306,11 +355,19 @@ function openEditModal(idx) {
   inputSecret.placeholder = '（保持不变）';
   errSecret.textContent = '';
   errAccount.textContent = '';
+  inputLogoFile.value = '';
+  setModalLogoState({
+    url: t.logo_url || '',
+    uploading: false,
+    tip: t.logo_url ? '可重新上传替换当前 logo' : '支持上传后替换当前 logo'
+  });
   modalOverlay.classList.add('active');
   inputAccount.focus();
 }
 
 function closeModal() {
+  modalSessionId += 1;
+  inputLogoFile.value = '';
   modalOverlay.classList.remove('active');
 }
 
@@ -319,7 +376,7 @@ modalOverlay.addEventListener('click', e => {
   if (e.target === modalOverlay) closeModal();
 });
 
-document.getElementById('btn-modal-save').addEventListener('click', async () => {
+btnModalSave.addEventListener('click', async () => {
   const secret  = inputSecret.value.trim().toUpperCase();
   const account = inputAccount.value.trim();
   const issuer  = inputIssuer.value.trim();
@@ -334,14 +391,15 @@ document.getElementById('btn-modal-save').addEventListener('click', async () => 
   }
   if (!account) { errAccount.textContent = '请输入账号'; valid = false; }
   if (!valid) return;
+  if (modalLogoUploading) { showToast('图片上传中，请稍候'); return; }
 
-  const token = { secret, account, issuer, logo_url: '' };
+  const token = { secret, account, issuer, logo_url: modalLogoUrl };
 
   try {
     let res;
     if (editingId) {
       const existing = tokens.find(t => t._id === editingId);
-      res = await API.editToken({ ...existing, account, issuer });
+      res = await API.editToken({ ...existing, account, issuer, logo_url: modalLogoUrl });
     } else {
       res = await API.addToken(token);
     }
@@ -352,6 +410,63 @@ document.getElementById('btn-modal-save').addEventListener('click', async () => 
   } catch {
     showToast('保存失败，请检查网络');
   }
+});
+
+btnLogoUpload.addEventListener('click', () => {
+  if (modalLogoUploading) return;
+  inputLogoFile.value = '';
+  inputLogoFile.click();
+});
+
+btnLogoClear.addEventListener('click', () => {
+  if (modalLogoUploading) return;
+  setModalLogoState({
+    url: '',
+    uploading: false,
+    tip: '已移除 logo，保存后生效'
+  });
+});
+
+inputLogoFile.addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (file.type && !file.type.startsWith('image/')) {
+    showToast('请选择图片文件');
+    inputLogoFile.value = '';
+    return;
+  }
+
+  setModalLogoState({
+    uploading: true,
+    tip: '图片上传中...'
+  });
+  const sessionId = modalSessionId;
+
+  try {
+    const res = await API.uploadPic(file);
+    if (res.code !== 0 || !res.obj || !res.obj.url) {
+      throw new Error(res.msg || 'upload failed');
+    }
+    if (sessionId !== modalSessionId) return;
+    setModalLogoState({
+      url: res.obj.url,
+      uploading: false,
+      tip: '图片已上传，保存后生效'
+    });
+  } catch {
+    if (sessionId !== modalSessionId) return;
+    setModalLogoState({
+      uploading: false,
+      tip: modalLogoUrl ? '上传失败，当前保留已选 logo' : '上传失败，请重试'
+    });
+    showToast('图片上传失败，请检查网络');
+  } finally {
+    inputLogoFile.value = '';
+  }
+});
+
+[inputAccount, inputIssuer].forEach(input => {
+  input.addEventListener('input', renderModalLogo);
 });
 
 // ---- 按钮绑定 ----

@@ -247,9 +247,9 @@
     .token-item {
       background: transparent;
       margin: 0;
-      padding: 14px 0 12px;
+      padding: 14px 0 13px;
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       gap: 12px;
       border-bottom: 1px solid var(--line);
       position: relative;
@@ -282,51 +282,62 @@
     .token-main {
       flex: 1;
       min-width: 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "info code"
+        "info code";
+      column-gap: 12px;
+      align-items: center;
     }
     .token-info {
-      flex: 1;
+      grid-area: info;
       min-width: 0;
-      padding-top: 1px;
+      padding-top: 0;
     }
     .token-title {
-      font-size: 22px;
-      line-height: 1.1;
-      font-weight: 400;
+      font-size: 18px;
+      line-height: 1.16;
+      font-weight: 500;
       color: var(--text-main);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .token-subtitle {
-      margin-top: 10px;
-      font-size: 10px;
-      line-height: 1.2;
+      margin-top: 6px;
+      font-size: 12px;
+      line-height: 1.3;
       color: var(--text-subtle);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .token-code-area {
+      grid-area: code;
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 8px;
-      flex-shrink: 0;
-      min-width: 138px;
+      justify-content: center;
+      gap: 10px;
+      flex-shrink: 1;
+      min-width: 110px;
+      width: auto;
     }
     .token-code {
-      font-size: 20px;
-      font-weight: 300;
+      font-size: 17px;
+      font-weight: 400;
       font-variant-numeric: tabular-nums;
-      letter-spacing: 3px;
+      letter-spacing: 2px;
       cursor: pointer;
       color: var(--text-main);
       user-select: none;
       transition: all 0.2s;
+      text-align: right;
     }
     .token-code:hover {
       color: #ffffff;
@@ -334,12 +345,12 @@
     .token-code.expiring { color: #ffe2e8; }
     .countdown-dots {
       display: flex;
-      gap: 8px;
-      justify-content: flex-start;
+      gap: 7px;
+      justify-content: flex-end;
     }
     .countdown-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--dot-off);
       transition: background-color 0.2s ease, opacity 0.2s ease;
@@ -353,8 +364,9 @@
       display: flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
+      min-width: 0;
     }
     .token-actions-menu {
       position: absolute;
@@ -454,6 +466,97 @@
       box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08);
       background: #1f1f1f;
     }
+    .form-group input:disabled {
+      opacity: 0.72;
+      cursor: not-allowed;
+    }
+    .logo-upload-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-preview {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      border: 1px solid #454545;
+      background: #242424;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .logo-preview img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .logo-preview-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-subtle);
+      font-size: 18px;
+      font-weight: 600;
+      background: linear-gradient(135deg, #3a3a3a, #242424);
+    }
+    .logo-upload-controls {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .logo-upload-buttons {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn-upload,
+    .btn-link {
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-upload {
+      border: 1px solid #525252;
+      background: #3a3a3a;
+      color: var(--text-main);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-upload:hover {
+      background: #464646;
+      border-color: #666;
+    }
+    .btn-upload:disabled,
+    .btn-link:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-link {
+      border: 1px solid #4a4a4a;
+      background: transparent;
+      color: var(--text-subtle);
+    }
+    .btn-link:hover {
+      color: var(--text-main);
+      border-color: #666;
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .logo-upload-tip {
+      font-size: 12px;
+      color: var(--text-subtle);
+      min-height: 16px;
+      word-break: break-all;
+    }
     .modal-actions {
       display: flex;
       gap: 10px;
@@ -487,6 +590,12 @@
       background: #ffffff;
     }
     .btn-save:active { transform: translateY(0); }
+    .btn-save:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+      background: #b9b9b9;
+    }
     .error-msg {
       color: #ff708a;
       font-size: 12px;
@@ -615,6 +724,23 @@
       <div class="form-group">
         <label>发行方（选填）</label>
         <input type="text" id="input-issuer" placeholder="例如：GitHub" />
+      </div>
+      <div class="form-group">
+        <label>Logo（选填）</label>
+        <div class="logo-upload-row">
+          <div class="logo-preview" id="logo-preview">
+            <div class="logo-preview-placeholder" id="logo-preview-placeholder">?</div>
+            <img id="logo-preview-image" alt="logo 预览" style="display:none" />
+          </div>
+          <div class="logo-upload-controls">
+            <div class="logo-upload-buttons">
+              <button type="button" class="btn-upload" id="btn-logo-upload">选择图片</button>
+              <button type="button" class="btn-link" id="btn-logo-clear">移除</button>
+            </div>
+            <div class="logo-upload-tip" id="logo-upload-tip">支持上传后替换当前 logo</div>
+          </div>
+        </div>
+        <input type="file" id="input-logo-file" accept="image/*" style="display:none" />
       </div>
       <div class="modal-actions">
         <button class="btn-cancel" id="btn-modal-cancel">取消</button>
