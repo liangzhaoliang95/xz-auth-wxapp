@@ -1,5 +1,6 @@
 const config = require("../../config")
 const TOTP = require('../../utils/totp')
+const util = require('../../utils/util')
 const baseUrl = config.baseUrl
 Page({
 
@@ -28,16 +29,13 @@ Page({
             return;
         } else {
             //执行添加操作
-            wx.request({
-                url: config.baseUrl + '/mfa/addToken', //仅为示例，并非真实的接口地址
+            util.request({
+                url: config.baseUrl + '/mfa/addToken',
                 data: {
                     openId: wx.getStorageSync("openId"),
                     mfa: token
                 },
                 method: "POST",
-                header: {
-                    'content-type': 'application/json' // 默认值
-                },
                 success(res) {
                     //把code存起来
                     if (res.data.code != 0) {
@@ -116,16 +114,13 @@ Page({
      * 生命周期函数--监听页面加载
      */
     updateToken: function (token) {
-        wx.request({
-            url: baseUrl + '/mfa/editToken', //仅为示例，并非真实的接口地址
+        util.request({
+            url: baseUrl + '/mfa/editToken',
             data: {
                 openId: wx.getStorageSync("openId"),
                 mfa:token
             },
             method: "POST",
-            header: {
-                'content-type': 'application/json' // 默认值
-            },
             success(res) {
                 if (res.data.code != 0) {
                     wx.showToast({
@@ -149,16 +144,13 @@ Page({
     },
     checkTokenIsExist2: function () {
         let flag = false
-        wx.request({
-            url: config.baseUrl + '/mfa/checkTokenExist', //仅为示例，并非真实的接口地址
+        util.request({
+            url: config.baseUrl + '/mfa/checkTokenExist',
             data: {
                 openId: wx.getStorageSync("openId"),
                 mfa: this.data.token
             },
             method: "POST",
-            header: {
-                'content-type': 'application/json' // 默认值
-            },
             success(res) {
                 if (res.data.code == 0) {
                     flag = true
@@ -174,16 +166,13 @@ Page({
             me.showToken(secret,account)
         } else {
             //编辑
-            wx.request({
-                url: baseUrl + '/mfa/getToken', //仅为示例，并非真实的接口地址
+            util.request({
+                url: baseUrl + '/mfa/getToken',
                 data: {
                     openId: wx.getStorageSync("openId"),
                     _id:options._id
                 },
                 method: "POST",
-                header: {
-                    'content-type': 'application/json' // 默认值
-                },
                 success(res) {
                     let token = {}
                     if (res.data.code != 0) {
@@ -261,6 +250,7 @@ Page({
                   filePath: filePath,
                   name: 'image',
                   url: config.baseUrl + '/mfa/uploadPic',
+                  header: { 'token': wx.getStorageSync('token') || '' },
                   success: function(res){
                     let data = JSON.parse(res.data)
                      token.logo_url = data.obj.url;

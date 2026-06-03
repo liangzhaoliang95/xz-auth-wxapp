@@ -30,8 +30,21 @@ function getAccount(url) {
     return account ? account[1] : null
 }
 
+/**
+ * 带 token 认证的 wx.request 封装
+ */
+function request(options) {
+    const token = wx.getStorageSync('token') || ''
+    const header = Object.assign({ 'content-type': 'application/json' }, options.header || {})
+    if (token) {
+        header['token'] = token
+    }
+    return wx.request(Object.assign({}, options, { header }))
+}
+
 module.exports = {
     getSeconds: getSeconds,
     getQueryByName: getQueryByName,
-    getAccount: getAccount
+    getAccount: getAccount,
+    request: request
 }

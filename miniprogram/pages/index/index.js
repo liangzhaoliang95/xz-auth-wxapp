@@ -1,5 +1,5 @@
 const TOTP = require('../../utils/totp')
-let util = require('../../utils/util')
+const util = require('../../utils/util')
 const config = require("../../config")
 
 
@@ -23,29 +23,28 @@ Page({
         //此处改成网络请求，存储两步验证信息
         //let tokens = wx.getStorageSync('tokens');
         let me = this
-        if(wx.getStorageSync('openId')=="") {
+        if(wx.getStorageSync('token') == '') {
             wx.login({
                 success: res => {
             wx.request({
-                url: baseUrl + '/usr/nc/doLogin', //仅为示例，并非真实的接口地址
+                url: baseUrl + '/nc/doLogin',
                 data: {
                   code:res.code
                 },
                 method:"POST",
                 header: {
-                  'content-type': 'application/json' // 默认值
+                  'content-type': 'application/json'
                 },
                 success (res) {
-                  //把code存起来
                   if(res.data.code !=0 ){
                     wx.showToast({
-                      title: '密码错误',
+                      title: '登录失败',
                       duration: 2000
                     })
                   } else {
-                   wx.setStorageSync("openId",res.data.obj.openid)
+                   wx.setStorageSync('token', res.data.obj.token)
                    me.getAllToken()
-   
+
                   }
                 }
               })
@@ -182,15 +181,12 @@ Page({
             });
             me.updateCode()
         } else {
-            wx.request({
-                url: config.baseUrl + '/mfa/getAllToken', //仅为示例，并非真实的接口地址
+            util.request({
+                url: config.baseUrl + '/mfa/getAllToken',
                 data: {
                     openId: wx.getStorageSync("openId")
                 },
                 method: "POST",
-                header: {
-                    'content-type': 'application/json' // 默认值
-                },
                 success(res) {
     
                     if (res.data.code != 0) {
@@ -228,16 +224,13 @@ Page({
                 if (res.confirm) {
                     
                     //网络删除
-                    wx.request({
-                        url: config.baseUrl + '/mfa/delToken', //仅为示例，并非真实的接口地址
+                    util.request({
+                        url: config.baseUrl + '/mfa/delToken',
                         data: {
                             openId: wx.getStorageSync("openId"),
                             mfa:tokens[index]
                         },
                         method: "POST",
-                        header: {
-                            'content-type': 'application/json' // 默认值
-                        },
                         success(res) {
 
                             if (res.data.code != 0) {
@@ -325,16 +318,13 @@ Page({
             return;
         } else {
             //执行添加操作
-            wx.request({
-                url: config.baseUrl + '/mfa/addToken', //仅为示例，并非真实的接口地址
+            util.request({
+                url: config.baseUrl + '/mfa/addToken',
                 data: {
                     openId: wx.getStorageSync("openId"),
                     mfa: token
                 },
                 method: "POST",
-                header: {
-                    'content-type': 'application/json' // 默认值
-                },
                 success(res) {
 
                     if (res.data.code != 0) {
@@ -365,16 +355,13 @@ Page({
      */
     checkTokenIsExist2: function (tokens) {
         let flag = false
-        wx.request({
-            url: config.baseUrl + '/mfa/checkTokenExist', //仅为示例，并非真实的接口地址
+        util.request({
+            url: config.baseUrl + '/mfa/checkTokenExist',
             data: {
                 openId: wx.getStorageSync("openId"),
                 mfa: tokens
             },
             method: "POST",
-            header: {
-                'content-type': 'application/json' // 默认值
-            },
             success(res) {
 
                 if (res.data.code == 0) {
