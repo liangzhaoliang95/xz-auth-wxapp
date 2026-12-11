@@ -1,0 +1,21 @@
+{
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload.js",
+  "pluginSetting": {
+    "single": true,
+    "height": 620
+  },
+  "features": [
+    {
+      "code": "xz-mfa",
+      "explain": "查看和管理 MFA 动态验证码",
+      "cmds": ["mfa", "xzmfa"]
+    },
+    {
+      "code": "mfa-list",
+      "explain": "快速复制 MFA 动态验证码",
+      "cmds": ["mfalist"]
+    }
+  ]
+}
