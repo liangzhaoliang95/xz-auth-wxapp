@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XZ Auth MFA</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="workbench">
+    <header class="toolbar">
+      <h1>XZ Auth MFA</h1>
+      <div id="actions" class="actions" hidden>
+        <button id="refresh" type="button">刷新</button>
+        <button id="logout" type="button">退出登录</button>
+      </div>
+    </header>
+
+    <p id="startup" role="status">正在连接 DBX…</p>
+    <button id="retry" type="button" hidden>重新连接</button>
+
+    <section id="vault" hidden>
+      <div class="vault-header">
+        <div class="cycle">
+          <svg class="cycle-ring" viewBox="0 0 36 36" aria-hidden="true">
+            <circle cx="18" cy="18" r="15"></circle>
+            <circle id="cycle-progress" cx="18" cy="18" r="15" pathLength="30"></circle>
+          </svg>
+          <span id="seconds" aria-hidden="true">30</span>
+        </div>
+        <div class="vault-title">
+          <h2>验证码</h2>
+          <p class="muted">每 30 秒更新</p>
+        </div>
+        <button id="add" class="primary" type="button">添加密钥</button>
+      </div>
+      <label id="search-field" class="search" hidden>
+        <span class="visually-hidden">搜索账号或发行方</span>
+        <input id="search" type="search" placeholder="搜索账号或发行方" autocomplete="off">
+      </label>
+      <p id="vault-status" class="status" role="status" hidden></p>
+      <p id="sort-help" class="visually-hidden">拖动手柄调整顺序，也可按方向键逐项移动。</p>
+      <ul id="items" aria-label="MFA 密钥列表"></ul>
+      <p id="empty" class="empty muted" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="editor-form">
+      <fieldset>
+        <h2 id="editor-title">添加密钥</h2>
+        <div id="secret-field">
+          <div class="editor-media qr-import">
+            <div class="editor-media-copy">
+              <strong>从二维码添加</strong>
+              <p class="muted">可在此窗口直接粘贴二维码截图。</p>
+            </div>
+            <button id="qr-import" type="button">导入二维码图片</button>
+            <input id="qr-file" type="file" accept="image/*" hidden>
+          </div>
+          <label>MFA 密钥
+            <input id="secret" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="secret-help" autofocus>
+          </label>
+          <p id="secret-help" class="muted">可粘贴 Base32 密钥或 otpauth 链接。</p>
+        </div>
+        <label>账号 <input id="account" autocomplete="off" spellcheck="false"></label>
+        <label>发行方 <input id="issuer" autocomplete="off"></label>
+        <div class="editor-media editor-logo">
+          <div id="logo-preview" aria-hidden="true"></div>
+          <div class="editor-media-copy">
+            <strong>账号 Logo</strong>
+            <p class="muted">图片会随密钥保存并同步。</p>
+          </div>
+          <button id="logo-select" type="button">选择图片</button>
+          <input id="logo-file" type="file" accept="image/*" hidden>
+        </div>
+        <p id="editor-status" class="muted" role="status" hidden></p>
+        <p id="editor-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button class="primary" type="button" data-submit>保存密钥</button>
+          <button class="cancel" type="button">取消</button>
+        </div>
+      </fieldset>
+    </form>
+  </dialog>
+
+  <dialog id="deletion" aria-labelledby="deletion-title">
+    <form id="deletion-form">
+      <fieldset>
+        <h2 id="deletion-title">删除密钥</h2>
+        <p id="deletion-message"></p>
+        <p id="deletion-error" class="error" role="alert" hidden></p>
+        <div class="actions">
+          <button class="cancel" type="button">取消</button>
+          <button class="danger" type="button" data-submit>删除密钥</button>
+        </div>
+      </fieldset>
+    </form>
+  </dialog>
+  <script src="./totp.js"></script>
+  <script src="./logos.js"></script>
+  <script src="./vendor/jsQR.js"></script>
+  <script src="./images.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

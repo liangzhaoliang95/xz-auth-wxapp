@@ -1,0 +1,86 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.liangzhaoliang95.xz-auth",
+  "name": "XZ Auth MFA",
+  "version": "0.1.11",
+  "publisher": "liangzhaoliang95",
+  "description": "管理 XZ Auth MFA 密钥并生成动态验证码",
+  "source": "https://github.com/liangzhaoliang95/xz-auth-wxapp",
+  "icon": "assets/icon.png",
+  "engines": {
+    "dbx": ">=0.6.79",
+    "host_api": "1"
+  },
+  "permissions": [],
+  "entrypoints": {
+    "ui": { "root": "ui", "entry": "ui/index.html" },
+    "backend": { "executable": "bin/xz-auth-mfa" }
+  },
+  "contributions": [
+    {
+      "type": "connection-provider",
+      "id": "io.github.liangzhaoliang95.xz-auth.connection",
+      "database_type": "xz-auth-mfa",
+      "label": "XZ Auth MFA",
+      "description": "使用保存的 XZ Auth 账号打开 MFA 工作台。",
+      "icon": "assets/icon.png",
+      "fields": [
+        {
+          "key": "display_name",
+          "label": "连接名称",
+          "type": "text",
+          "binding": "name",
+          "default": "XZ Auth MFA",
+          "required": true
+        },
+        {
+          "key": "username",
+          "label": "XZ Auth 用户名",
+          "type": "text",
+          "binding": "username",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": "XZ Auth 密码",
+          "type": "password",
+          "binding": "password",
+          "required": true
+        }
+      ],
+      "workbench": "io.github.liangzhaoliang95.xz-auth.workbench",
+      "capabilities": ["test", "connect", "disconnect"]
+    },
+    {
+      "type": "workbench",
+      "id": "io.github.liangzhaoliang95.xz-auth.workbench",
+      "label": "XZ Auth MFA",
+      "icon": "assets/icon.png"
+    },
+    {
+      "type": "command",
+      "id": "io.github.liangzhaoliang95.xz-auth.open",
+      "label": "XZ Auth MFA",
+      "icon": "assets/icon.png",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.liangzhaoliang95.xz-auth.workbench",
+        "presentation": "tab"
+      }
+    },
+    {
+      "type": "menus",
+      "id": "io.github.liangzhaoliang95.xz-auth.menus",
+      "items": [
+        {
+          "location": "appToolbar",
+          "command": "io.github.liangzhaoliang95.xz-auth.open",
+          "group": "navigation",
+          "order": 0,
+          "default_visible": true
+        }
+      ]
+    }
+  ]
+}
