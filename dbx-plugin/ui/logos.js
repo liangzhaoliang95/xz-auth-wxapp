@@ -21,7 +21,7 @@ function createLogo(mfa, title) {
   tile.setAttribute('aria-hidden', 'true');
   tile.textContent = Array.from(title.trim().toUpperCase())[0] || '?';
 
-  const saved = typeof mfa.logo_url === 'string' ? mfa.logo_url : '';
+  const saved = typeof mfa.logo_url === 'string' ? mfa.logo_url.trim() : '';
   const legacy = saved.match(/^(?:\.\.\/)*\.?\/?(?:static|res)\/logo\/([a-z0-9]+)\.png$/i)?.[1]?.toLowerCase();
   const preset = typeof mfa.system_match_key === 'string' ? mfa.system_match_key.toLowerCase() : '';
   const fallback = [legacy, preset === 'qnap' ? 'qanp' : preset]
@@ -33,34 +33,31 @@ function createLogo(mfa, title) {
     img.alt = '';
     if (localKey) img.dataset.logo = localKey;
     img.onload = () => {
-      if (localKey) URL.revokeObjectURL(url);
       if (tile.isConnected) tile.replaceChildren(img);
       resolve(true);
     };
-    img.onerror = () => {
-      if (localKey) URL.revokeObjectURL(url);
-      resolve(false);
-    };
+    img.onerror = () => resolve(false);
     img.src = url;
   });
 
-  void (async () => {
-    if (saved.startsWith('https://oss.geekz.cn:81/pic/')) {
+  void Promise.resolve().then(async () => {
+    if (!tile.isConnected) return;
+    if (/^https?:\/\//i.test(saved)) {
       try {
         const response = await host.invoke('xz-auth/logo', { connectionId, session, logoUrl: saved }, { timeoutMs: 14000 });
-        if (typeof response.data === 'string' && tile.isConnected && await show(response.data)) return;
+        if (typeof response?.data === 'string' && tile.isConnected && await show(response.data)) return;
       } catch {
         // 保留预设或首字母。
       }
     }
-    if (fallback) {
+    if (fallback && tile.isConnected) {
       try {
-        const url = await host.readAssetUrl(`logos/${fallback}.png`);
-        await show(url, fallback);
+        const { dataBase64 } = await host.readAsset(`logos/${fallback}.png`);
+        if (tile.isConnected) await show(`data:image/png;base64,${dataBase64}`, fallback);
       } catch {
         // 保留首字母。
       }
     }
-  })();
+  });
   return tile;
 }

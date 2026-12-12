@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "io.github.liangzhaoliang95.xz-auth",
   "name": "XZ Auth MFA",
-  "version": "0.1.11",
+  "version": "0.1.13",
   "publisher": "liangzhaoliang95",
   "description": "管理 XZ Auth MFA 密钥并生成动态验证码",
   "source": "https://github.com/liangzhaoliang95/xz-auth-wxapp",

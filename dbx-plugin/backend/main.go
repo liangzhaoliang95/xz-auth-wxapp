@@ -22,17 +22,18 @@ import (
 )
 
 const (
-	apiOrigin    = "https://wx.geekz.cn:81"
-	sortPath     = "/mfa/sortToken"
-	maxLogoBytes = 512 << 10
-	maxLogoEdge  = 256
+	apiOrigin          = "https://wx.geekz.cn:81"
+	sortPath           = "/mfa/sortToken"
+	maxLogoUploadBytes = 512 << 10
+	maxLogoEdge        = 256
 )
 
 type plugin struct {
-	origin   string
-	client   *http.Client
-	mu       sync.Mutex
-	sessions map[string]*sessionState
+	origin     string
+	client     *http.Client
+	logoClient *http.Client
+	mu         sync.Mutex
+	sessions   map[string]*sessionState
 }
 
 type sessionState struct {
@@ -156,48 +157,12 @@ func (p *plugin) Handle(_ dbx.RequestContext, method string, raw json.RawMessage
 	}
 }
 
-func parseLogoURL(rawURL string) *url.URL {
-	target, err := url.Parse(rawURL)
-	if err != nil || target.Scheme != "https" || target.Host != "oss.geekz.cn:81" ||
-		target.User != nil || !strings.HasPrefix(target.Path, "/pic/") {
-		return nil
-	}
-	return target
-}
-
-func (p *plugin) loadLogo(rawURL string) result {
-	target := parseLogoURL(rawURL)
-	if target == nil {
-		return result{}
-	}
-
-	response, err := p.client.Get(target.String())
-	if err != nil {
-		return result{}
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK || response.ContentLength > maxLogoBytes {
-		return result{}
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxLogoBytes+1))
-	if err != nil || len(data) > maxLogoBytes {
-		return result{}
-	}
-	contentType := http.DetectContentType(data)
-	switch contentType {
-	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/bmp":
-		return result{Data: "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data)}
-	default:
-		return result{}
-	}
-}
-
 func (p *plugin) uploadLogo(state *sessionState, encoded string) result {
-	if len(encoded) > base64.StdEncoding.EncodedLen(maxLogoBytes) {
+	if len(encoded) > base64.StdEncoding.EncodedLen(maxLogoUploadBytes) {
 		return result{Error: "Logo 图片过大，请更换图片"}
 	}
 	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil || len(data) > maxLogoBytes {
+	if err != nil || len(data) > maxLogoUploadBytes {
 		return result{Error: "Logo 图片数据无效，请重新选择图片"}
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
@@ -232,10 +197,16 @@ func (p *plugin) uploadLogo(state *sessionState, encoded string) result {
 	var uploaded struct {
 		URL string `json:"url"`
 	}
-	if json.Unmarshal(response.Obj, &uploaded) != nil || parseLogoURL(uploaded.URL) == nil {
+	if json.Unmarshal(response.Obj, &uploaded) != nil || !validUploadedLogoURL(uploaded.URL) {
 		return result{Error: "图片服务返回的 Logo 地址无效"}
 	}
 	return result{Data: uploaded.URL}
+}
+
+func validUploadedLogoURL(rawURL string) bool {
+	target, err := url.Parse(rawURL)
+	return err == nil && target.Scheme == "https" && target.Host == "oss.geekz.cn:81" &&
+		target.User == nil && strings.HasPrefix(target.Path, "/pic/")
 }
 
 type connectionResult struct {
@@ -407,9 +378,9 @@ func main() {
 			return http.ErrUseLastResponse
 		},
 	}
-	metadata := dbx.Metadata{ID: "io.github.liangzhaoliang95.xz-auth", Version: "0.1.11"}
+	metadata := dbx.Metadata{ID: "io.github.liangzhaoliang95.xz-auth", Version: "0.1.13"}
 	if err := dbx.NewServer(metadata, &plugin{
-		origin: apiOrigin, client: client, sessions: make(map[string]*sessionState),
+		origin: apiOrigin, client: client, logoClient: newLogoClient(), sessions: make(map[string]*sessionState),
 	}).Serve(); err != nil {
 		log.Fatal(err)
 	}
