@@ -1,428 +1,353 @@
 const TOTP = require('../../utils/totp')
 const util = require('../../utils/util')
-const config = require("../../config")
+const { baseUrl } = require('../../config')
 
+function request(path, data = {}, authenticated = true) {
+    return new Promise((resolve, reject) => {
+        const options = {
+            url: baseUrl + path,
+            method: 'POST',
+            data,
+            timeout: 12000,
+            success: resolve,
+            fail: reject
+        }
+        if (authenticated) util.request(options)
+        else wx.request(options)
+    })
+}
 
-const baseUrl = config.baseUrl
+function successful(response) {
+    return response.statusCode >= 200 && response.statusCode < 300 && response.data?.code === 0
+}
+
+function expired(response) {
+    return response.statusCode === 401 || response.data?.code === 2
+}
+
 Page({
-
-    /**
-     * 页面的初始数据
-     */
     data: {
         current_index: 0,
         tokens: [],
-        countdown:0
+        countdown: 30,
+        busy: false,
+        synced: false,
+        canSort: false,
+        status: '',
+        drag: null
     },
 
-    /**
-     * 生命周期函数--监听页面加载
-     */
-    onLoad: function (options) {
+    onLoad() {
+        if (!wx.getStorageSync('token')) return
+        const cached = wx.getStorageSync('tokens')
+        if (Array.isArray(cached)) this.showTokens(cached, false)
+    },
 
-        //此处改成网络请求，存储两步验证信息
-        //let tokens = wx.getStorageSync('tokens');
-        let me = this
-        if(wx.getStorageSync('token') == '') {
-            wx.login({
-                success: res => {
-            wx.request({
-                url: baseUrl + '/nc/doLogin',
-                data: {
-                  code:res.code
-                },
-                method:"POST",
-                header: {
-                  'content-type': 'application/json'
-                },
-                success (res) {
-                  if(res.data.code !=0 ){
-                    wx.showToast({
-                      title: '登录失败',
-                      duration: 2000
-                    })
-                  } else {
-                   wx.setStorageSync('token', res.data.obj.token)
-                   me.getAllToken()
+    onShow() {
+        this.updateCountdown()
+        this.timer = setInterval(() => this.updateCountdown(), 1000)
+        void this.refresh()
+    },
 
-                  }
-                }
-              })
-            }})
-        } else {
-            this.getAllToken()
+    onHide() {
+        clearInterval(this.timer)
+        this.clearDrag()
+    },
 
+    onUnload() {
+        this.onHide()
+    },
+
+    updateCountdown() {
+        const elapsed = util.getSeconds() % 30
+        const countdown = 30 - elapsed
+        this.setData({ countdown, current_index: Math.floor(elapsed / 5) })
+        if (countdown === 30) this.showTokens(this.data.tokens, this.data.synced)
+    },
+
+    showTokens(tokens, synced = true) {
+        const list = tokens.map(token => ({
+            ...token,
+            code: typeof token.secret === 'string' && token.secret ? TOTP.now(token.secret) : ''
+        }))
+        const ids = list.map(token => token._id)
+        const canSort = synced && ids.length > 1 &&
+            ids.every(id => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id)) &&
+            new Set(ids.map(id => id.toLowerCase())).size === ids.length
+        this.setData({ tokens: list, synced, canSort })
+    },
+
+    clearSession() {
+        wx.removeStorageSync('token')
+        wx.removeStorageSync('tokens')
+        wx.removeStorageSync('openId')
+        this.showTokens([], false)
+    },
+
+    async login() {
+        this.setData({ status: '正在登录微信…' })
+        try {
+            const { code } = await new Promise((resolve, reject) => wx.login({ success: resolve, fail: reject }))
+            if (!code) throw new Error()
+            const response = await request('/nc/doLogin', { code }, false)
+            const token = response.data?.obj?.token
+            if (!successful(response) || typeof token !== 'string' || !token) throw new Error()
+            wx.setStorageSync('token', token)
+        } catch {
+            throw new Error('登录失败，请点「重新登录」重试')
         }
-    
     },
 
-    /**
-     * 生命周期函数--监听页面初次渲染完成
-     */
-    onReady: function () {
-
-
-    },
-
-    /**
-     * 生命周期函数--监听页面显示
-     */
-    onShow: function () {
-        const timer = setInterval(() => {
-  
-            let i = util.getSeconds() % 30;
-            this.setData({
-                countdown:30-i
-            })
-
-            if (i % 5 === 0) {
-                if (i === 0) {
-                    this.updateCode();
-                }
-                this.setData({
-                    current_index: Math.floor(i / 5)
-                });
-            }
-        }, 1000)
-        this.updateCode();
-    },
-    /**
-     * 更新验证码
-     */
-    updateCode: function () {
-        const tokens = this.data.tokens
-        if (!tokens) {
-            return;
+    async getAllToken() {
+        const hadToken = Boolean(wx.getStorageSync('token'))
+        if (!hadToken) await this.login()
+        this.setData({ status: '正在同步验证码…' })
+        let response = await request('/mfa/getAllToken')
+        if (hadToken && expired(response)) {
+            this.clearSession()
+            await this.login()
+            this.setData({ status: '正在同步验证码…' })
+            response = await request('/mfa/getAllToken')
         }
-        for (let i = 0; i < tokens.length; i++) {
-            tokens[i].code = TOTP.now(tokens[i].secret);
+        if (expired(response)) {
+            this.clearSession()
+            throw new Error('登录状态无效，请点「重新登录」重试')
         }
-        this.setData({
-            tokens
-        })
+        const tokens = response.data?.obj?.mfaList
+        if (!successful(response) || !Array.isArray(tokens)) {
+            throw new Error('获取验证码失败，请刷新重试')
+        }
+        wx.setStorageSync('tokens', tokens)
+        this.showTokens(tokens)
     },
-    /**
-     * 添加按钮回调函数
-     */
-    clickAdd: function () {
-        const self = this
+
+    async refresh(forceLogin = false) {
+        if (this.data.busy || this.activeDrag) return
+        this.setData({ busy: true, status: '正在同步验证码…' })
+        wx.showNavigationBarLoading()
+        try {
+            if (forceLogin) this.clearSession()
+            await this.getAllToken()
+            this.setData({ status: '' })
+        } catch (error) {
+            this.setData({ status: error.message || '无法连接服务，请刷新重试' })
+        } finally {
+            this.setData({ busy: false })
+            wx.hideNavigationBarLoading()
+        }
+    },
+
+    onPullDownRefresh() {
+        return this.refresh().finally(() => wx.stopPullDownRefresh())
+    },
+
+    refreshList() {
+        return this.refresh()
+    },
+
+    forceLogin() {
+        return this.refresh(true)
+    },
+
+    clickAdd() {
+        if (this.data.busy || this.activeDrag || !this.data.synced) return
         wx.scanCode({
             scanType: ['qrCode'],
-            success: res => {
-                //此处改成写入数据库
-                //先弹出编辑页再保存
-                const secret = util.getQueryByName(res.result, "secret");
-                const account = util.getAccount(res.result)
-                wx.navigateTo({
-                    url: '/pages/edit/edit?add=true&secret=' + secret + "&account=" + account
-                })
-                //self.addToken(res.result)
-            },
-            fail: error => {
-
+            success: ({ result }) => {
+                const secret = util.getQueryByName(result, 'secret')
+                const account = util.getAccount(result)
+                if (!secret || !account) {
+                    wx.showToast({ title: '二维码中没有有效密钥', icon: 'none' })
+                    return
+                }
+                wx.navigateTo({ url: '/pages/edit/edit?add=true&secret=' + secret + '&account=' + account })
             }
-
         })
-
     },
-    /**
-     * 主动刷新
-     */
-    refresh: function () {
-        wx.showLoading({
-            title: '刷新中...',
-            success:function(){
-              alert(666)
-            }
-          })
-          wx.showNavigationBarLoading(); 
-        let me = this
-        setTimeout(function () {
-            wx.removeStorageSync('tokens')
-            me.getAllToken();
-            wx.stopPullDownRefresh();
-            wx.hideNavigationBarLoading()
-            wx.hideLoading()
-          }, 1000)
 
-    },
-    /**
-     * 长按对 token 进行操作
-     * @param event 长按事件
-     */
-    tokenOperation: function (event) {
-        const self = this;
+    tokenOperation(event) {
+        if (this.data.busy || this.activeDrag || !this.data.synced) return
         const index = event.currentTarget.dataset.index
+        const token = this.data.tokens[index]
+        if (!token?._id) return
         wx.showActionSheet({
             itemList: ['删除', '编辑'],
-            success: (res) => {
-                if (res.tapIndex === 0) {
-                    self.deleteToke(index)
-                }
-                if (res.tapIndex === 1) {
-                    let _id = self.data.tokens[index]._id
-                    wx.navigateTo({
-                        url: '/pages/edit/edit?index=' + index + "&_id="+_id
-                    })
-                }
+            success: ({ tapIndex }) => {
+                if (tapIndex === 0) this.confirmDelete(token._id)
+                if (tapIndex === 1) wx.navigateTo({ url: '/pages/edit/edit?index=' + index + '&_id=' + token._id })
             }
         })
     },
 
-    getAllToken: function(){
-        const second = util.getSeconds() % 30;
-        let tokens = wx.getStorageSync('tokens') || []
-        let me = this 
-        if (tokens.length) {
-            me.setData({
-                current_index: Math.floor(second / 5),
-                tokens: tokens,
-                countdown:second
-            });
-            me.updateCode()
-        } else {
-            util.request({
-                url: config.baseUrl + '/mfa/getAllToken',
-                data: {
-                    openId: wx.getStorageSync("openId")
-                },
-                method: "POST",
-                success(res) {
-    
-                    if (res.data.code != 0) {
-                        tokens = []
-                    } else {
-                        tokens = res.data.obj.mfaList
-                    }
-                    if (!tokens) {
-                        tokens = [];
-                    }
-                    wx.setStorageSync('tokens',tokens)
-                    me.setData({
-                        current_index: Math.floor(second / 5),
-                        tokens: tokens,
-                        countdown:second
-                    });
-                    me.updateCode()
-                }
-            })
-        }
-        
-    },
-
-    /**
-     * 删除 token
-     * @param index 索引
-     */
-    deleteToke: function (index) {
-        let tokens = this.data.tokens;
-        const self = this
+    confirmDelete(id) {
         wx.showModal({
-            title: '温馨提示',
-            content: '确定要删除吗？',
-            success: (res) => {
-                if (res.confirm) {
-                    
-                    //网络删除
-                    util.request({
-                        url: config.baseUrl + '/mfa/delToken',
-                        data: {
-                            openId: wx.getStorageSync("openId"),
-                            mfa:tokens[index]
-                        },
-                        method: "POST",
-                        success(res) {
-
-                            if (res.data.code != 0) {
-                                wx.showToast({
-                                  title: '删除失败',
-                                })
-                                return
-                            } else {
-                                tokens.splice(index, 1)
-                            }
-                            self.setData({
-                                
-                                tokens: tokens
-                            });
-                            self.updateCode()
-                        }
-                    })
-                }
+            title: '删除密钥',
+            content: '确定要删除这条密钥吗？',
+            success: ({ confirm }) => {
+                if (!confirm || this.data.busy || !this.data.synced) return
+                const tokens = this.data.tokens.filter(token => token._id !== id)
+                if (tokens.length === this.data.tokens.length) return
+                void this.saveList('/mfa/delToken', { mfa: { _id: id } }, tokens, '已删除', '删除失败')
             }
         })
     },
-    /**
-     * 长按验证码区域复制验证码
-     * @param event 验证码区域长按事件
-     */
-    copyCode: function (event) {
+
+    copyCode(event) {
+        if (this.activeDrag) return
+        const code = this.data.tokens[event.currentTarget.dataset.index]?.code
+        if (code) wx.setClipboardData({ data: code })
+    },
+
+    async saveList(path, data, tokens, success, failure) {
+        if (this.data.busy || !this.data.synced) return
+        const previous = this.data.tokens
+        this.setData({ busy: true, status: '正在保存…' })
+        this.showTokens(tokens)
+        try {
+            let response
+            try {
+                response = await request(path, data)
+            } catch {
+                response = null
+            }
+            if (response && successful(response)) {
+                wx.setStorageSync('tokens', this.data.tokens)
+                this.setData({ status: success })
+                return
+            }
+            if (response && expired(response)) {
+                this.clearSession()
+                await this.getAllToken()
+                this.setData({ status: '已重新登录，请再操作一次' })
+                return
+            }
+            if (response && (response.statusCode === 404 || response.statusCode === 405) && path === '/mfa/sortToken') {
+                this.showTokens(previous)
+                this.setData({ status: '服务端暂未提供排序接口' })
+                return
+            }
+            if (response && response.statusCode < 500 && response.data?.code != null && response.data.code !== 5) {
+                this.showTokens(previous)
+                this.setData({ status: response.data.msg || failure })
+                return
+            }
+            this.showTokens(previous, false)
+            await this.getAllToken()
+            this.setData({ status: '已同步服务端列表，请确认操作结果' })
+        } catch {
+            this.setData({ status: '无法确认保存结果，请刷新后重试' })
+        } finally {
+            this.setData({ busy: false })
+        }
+    },
+
+    startDrag(event) {
+        if (this.data.busy || !this.data.canSort || this.activeDrag || event.touches.length !== 1) return
+        const touch = event.changedTouches[0]
         const index = event.currentTarget.dataset.index
-        const self = this
-        const code = self.data.tokens[index].code;
-        wx.setClipboardData({
-            data: code,
-            success: function (res) {
-              wx.showToast({
-                title: '复制成功',
-            icon: 'none'
-              });
-            },
-            fail:function(res){
-              wx.showToast({
-                title: '复制失败',
-            icon: 'none'
-              });
-            }
-  
-        })
-    },
-    /**
-     * 识别 url 获取相关参数写入 token
-     * @param result_url
-     */
-    addToken: function (result_url) {
-        const secret = util.getQueryByName(result_url, "secret");
-        let issuer = util.getQueryByName(result_url, "issuer");
-        const account = util.getAccount(result_url)
-        issuer = issuer === null ? "" : issuer
-        let me = this
-        if (!secret || !account) {
-            wx.showModal({
-                title: '错误',
-                content: '不是合法的 TOTP 码',
-                showCancel: false,
-            });
-            return;
-        } else if (null == TOTP.now(secret)) {
-            wx.showModal({
-                title: '错误',
-                content: 'secret 不合法',
-                showCancel: false,
-            });
-            return;
-        }
-        let token = {
-            secret: secret,
-            issuer: issuer,
-            account: account,
-            logo_url: '../../static/logo/github.png'
-        }
-
-        let flag = this.checkTokenIsExist2(token);
-        if (flag) {
-            //已存在 不添加
-            wx.showToast({
-                title: '此秘钥已存在',
-            })
-            return;
-        } else {
-            //执行添加操作
-            util.request({
-                url: config.baseUrl + '/mfa/addToken',
-                data: {
-                    openId: wx.getStorageSync("openId"),
-                    mfa: token
-                },
-                method: "POST",
-                success(res) {
-
-                    if (res.data.code != 0) {
-                        wx.showToast({
-                            title: '此秘钥添加失败，请重试',
-                        })
-                    } else {
-                        me.getAllToken()
-                    }
-
-
+        const drag = { identifier: touch.identifier, index, target: index, startY: touch.clientY, y: touch.clientY }
+        this.activeDrag = drag
+        wx.createSelectorQuery()
+            .selectAll('.token-row').boundingClientRect()
+            .select('.token-page').boundingClientRect()
+            .select('.bottom-tabs').boundingClientRect()
+            .selectViewport().scrollOffset()
+            .exec(([rows, page, tabs, viewport]) => {
+                if (this.activeDrag !== drag) return
+                if (!rows?.[index] || !page || !viewport) {
+                    this.clearDrag()
+                    return
                 }
+                drag.row = rows[index]
+                drag.scroll = viewport.scrollTop
+                drag.offset = drag.startY - drag.row.top
+                drag.midpoints = rows.map(row => row.top + row.height / 2 + drag.scroll)
+                const windowHeight = wx.getSystemInfoSync().windowHeight
+                drag.contentBottom = tabs ? tabs.top : windowHeight
+                drag.maxScroll = Math.max(drag.scroll, page.bottom + drag.scroll - windowHeight)
+                this.positionDrag()
+                if (drag.released) this.completeDrag(drag)
             })
-        }
-        this.updateCode()
-        wx.showToast({
-            title: '密钥已保存',
-            icon: 'success',
-            duration: 2000
-        });
     },
-    /**
-     * 检查在同一发布人下是否已经存在账户
-     * @param issuer 发布人
-     * @param account 账户
-     * @param tokens token数组
-     * @returns {number} 不存在返回 -1 存在返回索引
-     */
-    checkTokenIsExist2: function (tokens) {
-        let flag = false
-        util.request({
-            url: config.baseUrl + '/mfa/checkTokenExist',
-            data: {
-                openId: wx.getStorageSync("openId"),
-                mfa: tokens
-            },
-            method: "POST",
-            success(res) {
 
-                if (res.data.code == 0) {
-                    flag = true
+    moveDrag(event) {
+        const drag = this.activeDrag
+        if (!drag) return
+        const touch = event.changedTouches.find(touch => touch.identifier === drag.identifier)
+        if (!touch) return
+        drag.y = touch.clientY
+        this.positionDrag()
+    },
+
+    holdSortHandle() {},
+
+    positionDrag() {
+        const drag = this.activeDrag
+        if (!drag?.row || (!drag.moving && Math.abs(drag.y - drag.startY) < 6)) return
+        drag.moving = true
+        const top = drag.y - drag.offset
+        const center = top + drag.row.height / 2 + drag.scroll
+        let target = drag.index
+        while (target > 0 && center <= drag.midpoints[target - 1]) target--
+        while (target < drag.midpoints.length - 1 && center >= drag.midpoints[target + 1]) target++
+        drag.target = target
+        if (drag.released) return
+        this.setData({ drag: { index: drag.index, target, top, left: drag.row.left, width: drag.row.width } })
+
+        if (!drag.timer && this.dragScrollStep(drag)) {
+            drag.timer = setInterval(() => {
+                const step = this.dragScrollStep(drag)
+                if (!step) {
+                    clearInterval(drag.timer)
+                    drag.timer = null
+                    return
                 }
-            }
-        })
-        return flag;
-    },
-    /**
-     * 生命周期函数--监听页面隐藏
-     */
-    onHide: function () {
-
+                wx.pageScrollTo({ scrollTop: Math.max(0, Math.min(drag.maxScroll, drag.scroll + step)), duration: 0 })
+            }, 32)
+        }
     },
 
-    /**
-     * 生命周期函数--监听页面卸载
-     */
-    onUnload: function () {
-
+    dragScrollStep(drag) {
+        const edge = 56
+        if (drag.y < edge && drag.scroll > 0) return -Math.ceil((edge - drag.y) / 4)
+        const bottom = drag.contentBottom - edge
+        if (drag.y > bottom && drag.scroll < drag.maxScroll) return Math.ceil((drag.y - bottom) / 4)
+        return 0
     },
 
-    /**
-     * 页面相关事件处理函数--监听用户下拉动作
-     */
-    onPullDownRefresh: function () {
-        this.onRefresh()
+    onPageScroll({ scrollTop }) {
+        if (!this.activeDrag?.row) return
+        this.activeDrag.scroll = scrollTop
+        this.positionDrag()
     },
 
-    /**
-     * 页面上拉触底事件的处理函数
-     */
-    onReachBottom: function () {
-
+    endDrag(event) {
+        const drag = this.activeDrag
+        if (!drag) return
+        const touch = event.changedTouches.find(touch => touch.identifier === drag.identifier)
+        if (!touch) return
+        drag.y = touch.clientY
+        drag.released = true
+        if (!drag.row && Math.abs(drag.y - drag.startY) >= 6) return
+        this.positionDrag()
+        this.completeDrag(drag)
     },
 
-    /**
-     * 用户点击右上角分享
-     */
-    onShareAppMessage: function () {
-
+    completeDrag(drag) {
+        this.clearDrag()
+        if (!drag.moving || drag.index === drag.target) return
+        const tokens = this.data.tokens.slice()
+        const [token] = tokens.splice(drag.index, 1)
+        tokens.splice(drag.target, 0, token)
+        void this.saveList('/mfa/sortToken', { tokenIds: tokens.map(token => token._id) }, tokens, '已保存顺序', '排序保存失败')
     },
-    onRefresh(){
-        //在当前页面显示导航条加载动画
-        //显示 loading 提示框。需主动调用 wx.hideLoading 才能关闭提示框
-        wx.showLoading({
-          title: '刷新中...',
-          success:function(){
-            
-          }
-        })
-        wx.showNavigationBarLoading(); 
-        let me = this
-        setTimeout(function () {
-            wx.removeStorageSync('tokens')
-            me.getAllToken();
-            wx.stopPullDownRefresh();
-            wx.hideNavigationBarLoading()
-            wx.hideLoading()
-          }, 1000)
-       
-      },
+
+    clearDrag() {
+        if (!this.activeDrag) return
+        clearInterval(this.activeDrag.timer)
+        this.activeDrag = null
+        if (this.data.drag) this.setData({ drag: null })
+    },
+
+    onShareAppMessage() {}
 })

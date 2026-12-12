@@ -1,29 +1,15 @@
-<view class="time " >
-        倒计时: 
-        <view class="{{countdown <=5 ? 'text-red':''}}">
-            {{countdown}} 
-        </view>
-          秒
-</view>
-
-<view class="container" wx:for="{{tokens}}" wx:key="index" data-index="{{index}}" bind:longpress="tokenOperation">
-    <!-- 账户信息区域 -->
+<template name="token-content">
     <view class="account-container">
         <view class="header">
-            <!-- 账号logo -->
             <view class="logo">
-                <image src="{{item.logo_url}}"></image>
+                <image src="{{item.logo_url}}" mode="aspectFit"></image>
             </view>
-            <!-- 备注 -->
             <view class="issuer">{{item.issuer}}</view>
         </view>
         <view class="account">{{item.account}}</view>
     </view>
-    <!-- 验证码区域 -->
     <view class="code-container" data-index="{{index}}" catch:longpress="copyCode">
-        <!-- 验证码 -->
         <view class="code">{{item.code}}</view>
-        <!-- 倒计时 -->
         <view class="countdown">
             <view class="dot dot-green"></view>
             <view class="dot {{current_index>=1?'dot-green':''}}"></view>
@@ -33,15 +19,48 @@
             <view class="dot {{current_index===5?'dot-red':''}}"></view>
         </view>
     </view>
+</template>
+
+<view class="token-page">
+    <view class="time">
+        倒计时:
+        <text class="{{countdown <= 5 ? 'text-red' : ''}}">{{countdown}}</text>
+        秒
+    </view>
+    <view wx:if="{{status || (synced && !tokens.length)}}" class="page-status">
+        {{status || '暂无验证码，可扫码添加'}}
+    </view>
+
+    <view class="token-list">
+        <view class="container token-row {{drag && drag.index === index ? 'drag-source' : ''}} {{drag && drag.target === index && drag.index !== index ? 'drag-target' : ''}}"
+            wx:for="{{tokens}}" wx:key="_id" data-index="{{index}}" bind:longpress="tokenOperation">
+            <template is="token-content" data="{{item: item, index: index, current_index: current_index}}" />
+            <view wx:if="{{canSort}}" class="sort-handle {{busy ? 'sort-handle-disabled' : ''}}" aria-label="按住拖动排序"
+                data-index="{{index}}" catch:longpress="holdSortHandle" catch:touchstart="startDrag"
+                catch:touchmove="moveDrag" catch:touchend="endDrag" catch:touchcancel="clearDrag">
+                <text class="sort-grip">⠿</text>
+            </view>
+        </view>
+    </view>
 </view>
-<view class="operation-container">
-    <view class="add" bindtap="clickAdd">
+
+<view class="bottom-tabs">
+    <button class="tab-action scan-action" hover-class="tab-action-pressed" disabled="{{busy || !synced || drag}}" bindtap="clickAdd">
+        <view class="tab-icon scan-icon" aria-hidden="true"></view>
         <text>扫码添加</text>
-    </view>
-    <view class="place"></view>
-    <view class="add" bindtap="refresh">
+    </button>
+    <button class="tab-action" hover-class="tab-action-pressed" disabled="{{busy || drag}}" bindtap="refreshList">
+        <view class="tab-icon refresh-icon" aria-hidden="true"></view>
         <text>刷新</text>
-    </view>
+    </button>
+    <button class="tab-action" hover-class="tab-action-pressed" disabled="{{busy || drag}}" bindtap="forceLogin">
+        <view class="tab-icon login-icon" aria-hidden="true"></view>
+        <text>重新登录</text>
+    </button>
 </view>
 
-
+<view wx:if="{{drag}}" class="container drag-preview" aria-hidden="true"
+    style="top: {{drag.top}}px; left: {{drag.left}}px; width: {{drag.width}}px;">
+    <template is="token-content" data="{{item: tokens[drag.index], index: drag.index, current_index: current_index}}" />
+    <view class="sort-handle"><text class="sort-grip">⠿</text></view>
+</view>

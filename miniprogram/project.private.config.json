@@ -16,7 +16,8 @@
     "checkInvalidKey": true,
     "ignoreDevUnusedFiles": true,
     "bigPackageSizeSupport": false,
-    "useIsolateContext": true
+    "useIsolateContext": true,
+    "useGlassEaselForWxml": false
   },
   "projectname": "xz-mfa",
   "libVersion": "3.16.1",

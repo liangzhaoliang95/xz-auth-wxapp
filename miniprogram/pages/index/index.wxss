@@ -2,13 +2,63 @@ page {
     background-color: #242424;
 }
 
+.token-page {
+    padding: 0 20rpx 112rpx;
+}
+
 .container {
-    width: 710rpx;
-    margin: 20rpx 20rpx;
+    box-sizing: border-box;
+    margin-top: 20rpx;
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    gap: 12rpx;
     padding-bottom: 20rpx;
     border-bottom: 2px solid #363636;
+}
+
+.sort-handle {
+    flex: 0 0 64rpx;
+    min-height: 88rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12rpx;
+    color: #bababa;
+    background-color: #303030;
+    user-select: none;
+}
+
+.sort-grip {
+    font-size: 40rpx;
+    line-height: 1;
+}
+
+.sort-handle-disabled {
+    opacity: .55;
+}
+
+.drag-source {
+    border-bottom-style: dashed;
+}
+
+.drag-source > view {
+    opacity: 0;
+}
+
+.drag-target {
+    border-bottom-color: #75aaff;
+    background-color: #28354a;
+}
+
+.drag-preview {
+    position: fixed;
+    z-index: 2;
+    margin: 0;
+    border-radius: 12rpx;
+    background-color: #303030;
+    box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, .35);
+    pointer-events: none;
 }
 
 /* 账户信息区域 */
@@ -16,6 +66,8 @@ page {
     display: flex;
     flex-direction: column;
     justify-content: center;
+    flex: 1;
+    min-width: 0;
 }
 
 .header {
@@ -24,6 +76,7 @@ page {
 }
 
 .logo {
+    flex: 0 0 50rpx;
     width: 50rpx;
     height: 50rpx;
 }
@@ -38,11 +91,16 @@ page {
     font-size: 50rpx;
     line-height: 50rpx;
     margin-left: 20rpx;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .account {
     color: #7a7a7a;
     font-size: 30rpx;
+    overflow-wrap: break-word;
 }
 
 /* 验证码区域 */
@@ -50,6 +108,7 @@ page {
     display: flex;
     flex-direction: column;
     justify-content: center;
+    flex-shrink: 0;
 }
 
 .code {
@@ -83,30 +142,128 @@ page {
     background-color: #ff3860 !important;
 }
 
-/* 操作按钮区域 */
-.operation-container {
-    width: 710rpx;
-    height: 120rpx;
-    padding: 20rpx 20rpx;
-    margin: 20rpx 20rpx;
+/* 底部操作栏 */
+.bottom-tabs {
+    position: fixed;
+    z-index: 3;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
-    justify-content: center;
+    height: 104rpx;
+    padding-bottom: 16rpx;
+    box-sizing: border-box;
+    border-top: 1px solid #3b3b3b;
+    background-color: #292929;
+}
+
+.bottom-tabs .tab-action {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
     align-items: center;
+    justify-content: center;
+    gap: 4rpx;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background-color: #292929;
+    color: #dedede;
+    font-size: 24rpx;
+    line-height: 1.2;
 }
 
-.operation-container .add {
-    width: 196rpx;
-    height: 80rpx;
-    border-radius: 60rpx;
+.bottom-tabs .tab-action::after {
+    border: 0;
+}
+
+.bottom-tabs .scan-action {
+    color: #8ab8ff;
+}
+
+.bottom-tabs button.tab-action-pressed {
+    background-color: #363636;
+}
+
+.bottom-tabs button.tab-action[disabled] {
+    background-color: #292929;
+    color: #828282;
+}
+
+.tab-icon {
+    position: relative;
+    box-sizing: border-box;
+    width: 32rpx;
+    height: 32rpx;
+}
+
+.scan-icon {
+    border: 3rpx solid currentColor;
+    border-radius: 7rpx;
+}
+
+.scan-icon::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 3rpx;
+    left: 3rpx;
+    height: 3rpx;
+    background: currentColor;
+}
+
+.refresh-icon {
+    border: 3rpx solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+}
+
+.refresh-icon::after,
+.login-icon::after {
+    content: '';
+    position: absolute;
+    width: 9rpx;
+    height: 9rpx;
+    border-right: 3rpx solid currentColor;
+    border-top: 3rpx solid currentColor;
+}
+
+.refresh-icon::after {
+    top: 0;
+    right: -3rpx;
+    transform: rotate(86deg);
+}
+
+.login-icon {
+    border: 3rpx solid currentColor;
+    border-left-color: transparent;
+    border-radius: 5rpx;
+}
+
+.login-icon::before {
+    content: '';
+    position: absolute;
+    top: 12rpx;
+    left: -5rpx;
+    width: 21rpx;
+    height: 3rpx;
+    background: currentColor;
+}
+
+.login-icon::after {
+    top: 7rpx;
+    left: 5rpx;
+    transform: rotate(45deg);
+}
+
+.page-status {
+    margin-top: 16rpx;
     text-align: center;
-    background-color: #3273DC;
+    color: #d0d0d0;
+    font-size: 28rpx;
 }
 
-.add text {
-    color: #fff;
-    font-size: 32rpx;
-    line-height: 80rpx;
-}
 .time {
     color: #fff;
     font-size: 40rpx;
@@ -117,8 +274,4 @@ page {
 }
 .text-red {
     color: rgb(255, 0, 0);
-}
-
-.place {
-    width: 20px;
 }
