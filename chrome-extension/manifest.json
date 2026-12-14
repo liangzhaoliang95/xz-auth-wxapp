@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "XZ Auth - MFA 两步验证",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "多因素认证（TOTP）工具，支持自动填充 MFA 验证码",
   "icons": {
     "16": "icons/icon16.png",
@@ -28,8 +28,7 @@
   ],
   "permissions": [
     "storage",
-    "clipboardWrite",
-    "tabs"
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://wx.geekz.cn:81/*",

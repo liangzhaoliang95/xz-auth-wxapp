@@ -1,6 +1,6 @@
 const systemRuleMatchMap = {
     "fnos": {
-        "logo": "res/logo/fnos.png",
+        "logo": "",
         "name": "飞牛",
         "match": ["geekz.cn"]
     },

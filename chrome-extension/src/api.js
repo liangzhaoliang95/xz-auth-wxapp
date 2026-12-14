@@ -13,29 +13,34 @@ const API = (() => {
   }
 
   function setToken(token) {
-    return new Promise(resolve => {
-      chrome.storage.local.set({ token }, resolve);
-    });
+    return chrome.storage.local.remove('tokens_cache').then(() => chrome.storage.local.set({ token }));
   }
 
   function clearToken() {
-    return new Promise(resolve => {
-      chrome.storage.local.remove('token', resolve);
-    });
+    return chrome.storage.local.remove(['token', 'tokens_cache']);
   }
 
-  async function post(path, data, requireAuth = true) {
+  async function getCachedTokens() {
+    const data = await chrome.storage.local.get('tokens_cache');
+    return Array.isArray(data.tokens_cache) ? data.tokens_cache : null;
+  }
+
+  async function postRequest(path, data, requireAuth) {
     const headers = { 'Content-Type': 'application/json' };
     if (requireAuth) {
       const token = await getToken();
       if (token) headers['token'] = token;
     }
-    const resp = await fetch(BASE_URL + path, {
+    return fetch(BASE_URL + path, {
       method: 'POST',
       headers,
       body: JSON.stringify(data)
     });
-    return resp.json();
+  }
+
+  async function post(path, data, requireAuth = true) {
+    const response = await postRequest(path, data, requireAuth);
+    return response.json();
   }
 
   async function uploadPic(file) {
@@ -68,8 +73,8 @@ const API = (() => {
 
   async function getAllTokens() {
     const res = await post('/mfa/getAllToken', {});
-    if (res.code !== 0) return [];
-    return res.obj.mfaList || [];
+    if (res.code !== 0 || !Array.isArray(res.obj?.mfaList)) throw new Error(res.msg || '加载密钥失败');
+    return res.obj.mfaList;
   }
 
   async function addToken(token) {
@@ -84,11 +89,20 @@ const API = (() => {
     return post('/mfa/editToken', { mfa: token });
   }
 
+  async function sortTokens(tokenIds) {
+    const response = await postRequest('/mfa/sortToken', { tokenIds }, true);
+    if (response.status === 404 || response.status === 405) {
+      return { code: -1, msg: '当前服务端暂未提供排序接口' };
+    }
+    if (!response.ok) throw new Error('无法确认排序结果');
+    return response.json();
+  }
+
   async function getTokenItem(id) {
     const res = await post('/mfa/getToken', { _id: id });
     if (res.code !== 0) return null;
     return res.obj;
   }
 
-  return { getToken, setToken, clearToken, login, register, getAllTokens, addToken, deleteToken, editToken, getTokenItem, uploadPic };
+  return { getToken, setToken, clearToken, getCachedTokens, login, register, getAllTokens, addToken, deleteToken, editToken, sortTokens, getTokenItem, uploadPic };
 })();

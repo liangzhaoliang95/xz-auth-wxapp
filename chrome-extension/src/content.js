@@ -230,13 +230,8 @@ function injectButton(input) {
     // 关闭已有 picker
     if (picker) { picker.remove(); picker = null; return; }
 
-    // 读取 token 列表
-    const data = await new Promise(resolve => {
-      chrome.storage.local.get(['tokens_cache', 'openId'], resolve);
-    });
-
-    // 尝试从缓存读，如果没有缓存则从 background 获取（简化处理）
-    let tokens = data.tokens_cache || [];
+    const data = await chrome.storage.local.get(['token', 'tokens_cache']);
+    const tokens = data.token && Array.isArray(data.tokens_cache) ? data.tokens_cache : [];
 
     picker = buildPicker(tokens, input, btn);
     picker.style.position = 'fixed';
@@ -442,13 +437,6 @@ function observeDOM() {
   const obs = new MutationObserver(() => scanInputs());
   obs.observe(document.body, { childList: true, subtree: true });
 }
-
-// 接收 popup 发来的 token 缓存更新
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg.type === 'TOKENS_UPDATED') {
-    chrome.storage.local.set({ tokens_cache: msg.tokens });
-  }
-});
 
 injectStyle();
 scanInputs();
