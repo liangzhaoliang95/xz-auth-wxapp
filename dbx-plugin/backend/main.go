@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -37,9 +38,13 @@ type plugin struct {
 }
 
 type sessionState struct {
-	mu      sync.Mutex
-	session string
-	token   string
+	mu       sync.Mutex
+	session  string
+	token    string
+	username string
+	password string
+	cache    *tokenCache
+	items    []json.RawMessage
 }
 
 type input struct {
@@ -92,7 +97,7 @@ func (p *plugin) Handle(_ dbx.RequestContext, method string, raw json.RawMessage
 	switch method {
 	case "connection/test", "connection/connect", "connection/disconnect":
 		return p.handleConnection(method, in.Connection.ID, in.Connection.Username, in.Connection.Password), nil
-	case "xz-auth/status", "xz-auth/logout", "xz-auth/list", "xz-auth/add", "xz-auth/edit", "xz-auth/delete", "xz-auth/logo", "xz-auth/upload-logo", "xz-auth/sort":
+	case "xz-auth/status", "xz-auth/logout", "xz-auth/cache", "xz-auth/list", "xz-auth/add", "xz-auth/edit", "xz-auth/delete", "xz-auth/logo", "xz-auth/upload-logo", "xz-auth/sort":
 		if in.ConnectionID == "" {
 			return result{Error: "请从 DBX 连接树打开已保存的 MFA 连接"}, nil
 		}
@@ -120,17 +125,28 @@ func (p *plugin) Handle(_ dbx.RequestContext, method string, raw json.RawMessage
 
 	switch method {
 	case "xz-auth/logout":
-		state.session, state.token = "", ""
+		if state.cache != nil {
+			if err := os.Remove(state.cache.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return result{Error: "无法清除本地缓存，请重试"}, nil
+			}
+		}
+		state.clear()
 		return result{}, nil
+	case "xz-auth/cache":
+		return result{Data: state.items}, nil
 	case "xz-auth/upload-logo":
 		return p.uploadLogo(state, in.LogoBase64), nil
 	case "xz-auth/sort":
 		if in.TokenIDs == nil {
 			return result{Error: "缺少密钥顺序"}, nil
 		}
-		return p.call(state, sortPath, map[string][]string{"tokenIds": in.TokenIDs}, state.token, "排序保存失败，请刷新后重试"), nil
+		response := p.call(state, sortPath, map[string][]string{"tokenIds": in.TokenIDs}, "排序保存失败，请刷新后重试")
+		if response.Error == "" {
+			state.cacheOrder(in.TokenIDs)
+		}
+		return response, nil
 	case "xz-auth/list":
-		response := p.call(state, "/mfa/getAllToken", struct{}{}, state.token, "无法读取 MFA 密钥")
+		response := p.call(state, "/mfa/getAllToken", struct{}{}, "无法读取 MFA 密钥")
 		if response.Error != "" || response.Expired {
 			return response, nil
 		}
@@ -141,7 +157,7 @@ func (p *plugin) Handle(_ dbx.RequestContext, method string, raw json.RawMessage
 			return result{Error: "服务端返回的密钥列表无效"}, nil
 		}
 		if list.Items == nil {
-			list.Items = []json.RawMessage{}
+			return result{Error: "服务端返回的密钥列表无效"}, nil
 		}
 		for _, item := range list.Items {
 			var owner struct {
@@ -151,6 +167,7 @@ func (p *plugin) Handle(_ dbx.RequestContext, method string, raw json.RawMessage
 				return result{Error: "服务返回了未关联账号的密钥，请用已关联小程序的账号登录"}, nil
 			}
 		}
+		state.storeItems(list.Items)
 		return result{Data: list.Items}, nil
 	default:
 		return p.mutate(state, method, in.MFA), nil
@@ -186,11 +203,9 @@ func (p *plugin) uploadLogo(state *sessionState, encoded string) result {
 		return result{Error: "无法准备 Logo 图片"}
 	}
 
-	response, err := p.postBody("/mfa/uploadPic", &body, form.FormDataContentType(), state.token)
-	if errors.Is(err, errExpired) {
-		state.session, state.token = "", ""
-		return result{Expired: true}
-	}
+	response, err := p.authenticatedRequest(state, func(token string) (upstreamResponse, error) {
+		return p.postBody("/mfa/uploadPic", bytes.NewReader(body.Bytes()), form.FormDataContentType(), token)
+	})
 	if err != nil || *response.Code != 0 {
 		return result{Error: "Logo 上传失败，请稍后重试"}
 	}
@@ -229,15 +244,15 @@ func (p *plugin) handleConnection(method, id, username, password string) connect
 		state := p.sessionFor(id)
 		state.mu.Lock()
 		defer state.mu.Unlock()
-		state.session, state.token = "", ""
-		response := p.login(state, username, password)
+		state.clear()
+		response := p.connect(state, id, strings.TrimSpace(username), password)
 		if response.Error != "" {
 			return connectionResult{Message: response.Error}
 		}
 	case "connection/disconnect":
 		state := p.sessionFor(id)
 		state.mu.Lock()
-		state.session, state.token = "", ""
+		state.clear()
 		state.mu.Unlock()
 	}
 	return connectionResult{Success: true}
@@ -266,16 +281,29 @@ func (p *plugin) authenticate(username, password string) (string, result) {
 	return data.Token, result{}
 }
 
-func (p *plugin) login(state *sessionState, username, password string) result {
-	token, response := p.authenticate(username, password)
-	if response.Error != "" {
-		return response
+func (p *plugin) connect(state *sessionState, connectionID, username, password string) result {
+	if username == "" || password == "" {
+		return result{Error: "请在连接信息里填写 XZ Auth 用户名和密码"}
+	}
+	cache, items, err := openTokenCache(os.Getenv("DBX_PLUGIN_DATA_DIR"), connectionID, username, password)
+	if err != nil {
+		log.Printf("cannot open MFA cache: %v", err)
+	}
+	var token string
+	if items == nil {
+		var response result
+		token, response = p.authenticate(username, password)
+		if response.Error != "" {
+			return response
+		}
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return result{Error: "无法建立登录会话"}
 	}
 	state.session, state.token = hex.EncodeToString(id[:]), token
+	state.username, state.password = username, password
+	state.cache, state.items = cache, items
 	return result{Data: state.session}
 }
 
@@ -303,17 +331,42 @@ func (p *plugin) mutate(state *sessionState, method string, mfa map[string]json.
 		route, failure = "/mfa/delToken", "删除密钥失败"
 		mfa = map[string]json.RawMessage{"_id": mfa["_id"]}
 	}
-	response := p.call(state, route, map[string]any{"mfa": mfa}, state.token, failure)
+	response := p.call(state, route, map[string]any{"mfa": mfa}, failure)
+	if response.Error == "" && id != "" {
+		state.cacheMutation(id, method, mfa)
+	}
 	response.Data = nil
 	return response
 }
 
-func (p *plugin) call(state *sessionState, path string, body any, token, failure string) result {
-	response, err := p.post(path, body, token)
+type authenticationError struct{ error }
+
+func (p *plugin) authenticatedRequest(state *sessionState, send func(string) (upstreamResponse, error)) (upstreamResponse, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		if state.token == "" {
+			token, response := p.authenticate(state.username, state.password)
+			if response.Error != "" {
+				return upstreamResponse{}, authenticationError{errors.New(response.Error)}
+			}
+			state.token = token
+		}
+		response, err := send(state.token)
+		if !errors.Is(err, errExpired) {
+			return response, err
+		}
+		state.token = ""
+	}
+	return upstreamResponse{}, authenticationError{errors.New("登录状态已失效，请检查连接凭据")}
+}
+
+func (p *plugin) call(state *sessionState, path string, body any, failure string) result {
+	response, err := p.authenticatedRequest(state, func(token string) (upstreamResponse, error) {
+		return p.post(path, body, token)
+	})
+	var authError authenticationError
 	switch {
-	case errors.Is(err, errExpired):
-		state.session, state.token = "", ""
-		return result{Expired: true}
+	case errors.As(err, &authError):
+		return result{Error: authError.Error()}
 	case errors.Is(err, errSortUnavailable):
 		return result{Error: "当前服务端未提供排序接口，请更新服务端后重试"}
 	case err != nil:

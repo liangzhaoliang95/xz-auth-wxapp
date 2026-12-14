@@ -101,8 +101,13 @@ async function refresh() {
     hasList = true;
     renderList(records);
     message($('vault-status'), '');
+    return true;
   } catch (error) {
-    if (session) message($('vault-status'), error.message, true);
+    if (session) {
+      const text = hasList ? `刷新失败，仍可使用本地缓存。 ${error.message}` : error.message;
+      message($('vault-status'), text, true);
+    }
+    return false;
   }
 }
 
@@ -295,11 +300,10 @@ async function reorder(source, target, restoreFocus = false) {
         message($('vault-status'), error.message, true);
         return;
       }
-      hasList = false;
-      await refresh();
+      const synced = await refresh();
       if (session) {
-        const status = hasList ? '连接中断，已重新同步当前顺序' : '无法确认顺序，请刷新列表后再试';
-        message($('vault-status'), status, !hasList);
+        const status = synced ? '连接中断，已重新同步当前顺序' : '无法确认顺序，仍可使用本地缓存';
+        message($('vault-status'), status, !synced);
       }
     }
   });
@@ -438,19 +442,21 @@ async function save(action, mfa, dialog, errorElement, success) {
     if (!session) return;
     if (error.uncertain) {
       dialog.close();
-      hasList = false;
-      renderList([]);
-      message($('vault-status'), '无法确认修改结果，请先刷新列表再继续', true);
+      message($('vault-status'), '无法确认修改结果，请刷新列表核对', true);
       return;
     }
     message(errorElement, error.message, true);
     return;
   }
   dialog.close();
-  hasList = false;
-  renderList([]);
-  await refresh();
-  if (hasList) message($('vault-status'), success);
+  if (action === 'delete' && hasList) {
+    renderList(rows.filter(row => row.mfa._id !== mfa._id).map(row => row.mfa));
+  } else if (action === 'edit' && hasList) {
+    renderList(rows.map(row => row.mfa._id === mfa._id ? { ...row.mfa, ...mfa } : row.mfa));
+  } else if (!await refresh()) {
+    return;
+  }
+  message($('vault-status'), success);
 }
 
 function bindForm(id, submit) {
@@ -581,7 +587,13 @@ async function start(reconnect = false) {
     }
     message($('startup'), '');
     setSession(current);
-    await refresh();
+    const cached = await invoke('cache');
+    if (Array.isArray(cached)) {
+      hasList = true;
+      renderList(cached);
+    } else {
+      await refresh();
+    }
   } catch {
     showReconnect('无法连接 XZ Auth，请检查网络及连接信息中的用户名和密码');
   }

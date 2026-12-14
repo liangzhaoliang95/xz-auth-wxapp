@@ -3,6 +3,7 @@ const https = require('node:https');
 
 const BASE_URL = 'https://wx.geekz.cn:81';
 const TOKEN_KEY = 'xz-mfa-token';
+const CACHE_KEY = 'xz-mfa-tokens-cache';
 const REQUEST_TIMEOUT = 15000;
 
 function getToken() {
@@ -10,11 +11,28 @@ function getToken() {
 }
 
 function setToken(token) {
+  utools.dbCryptoStorage.removeItem(CACHE_KEY);
   utools.dbCryptoStorage.setItem(TOKEN_KEY, token);
 }
 
 function clearToken() {
   utools.dbCryptoStorage.removeItem(TOKEN_KEY);
+  utools.dbCryptoStorage.removeItem(CACHE_KEY);
+}
+
+function getCachedTokens() {
+  if (!getToken()) return null;
+  try {
+    const tokens = JSON.parse(utools.dbCryptoStorage.getItem(CACHE_KEY) || 'null');
+    return Array.isArray(tokens) ? tokens : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedTokens(tokens) {
+  if (!getToken()) return;
+  utools.dbCryptoStorage.setItem(CACHE_KEY, JSON.stringify(tokens));
 }
 
 function request(path, { body, headers = {}, method = 'POST' } = {}) {
@@ -85,9 +103,11 @@ async function register(loginName, password, userName) {
 }
 
 async function getAllTokens() {
+  const session = getToken();
   const result = await post('/mfa/getAllToken', {});
-  if (result.code !== 0) throw new Error(result.msg || '获取 MFA 列表失败');
-  return result.obj && Array.isArray(result.obj.mfaList) ? result.obj.mfaList : [];
+  if (result.code !== 0 || !Array.isArray(result.obj?.mfaList)) throw new Error(result.msg || '获取 MFA 列表失败');
+  if (session === getToken()) saveCachedTokens(result.obj.mfaList);
+  return result.obj.mfaList;
 }
 
 function uploadPic(file) {
@@ -123,6 +143,8 @@ window.xzMfa = Object.freeze({
   login,
   register,
   logout: clearToken,
+  getCachedTokens,
+  saveCachedTokens,
   getAllTokens,
   addToken: token => post('/mfa/addToken', { mfa: token }),
   editToken: token => post('/mfa/editToken', { mfa: token }),

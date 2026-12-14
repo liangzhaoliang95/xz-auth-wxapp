@@ -1,5 +1,6 @@
 const state = {
   tokens: [],
+  hasCachedList: false,
   editingToken: null,
   loadingSession: null,
   lastTimeStep: -1,
@@ -63,6 +64,7 @@ function showAuth() {
   elements.vaultView.classList.add('hidden');
   elements.listView.classList.add('hidden');
   state.tokens = [];
+  state.hasCachedList = false;
 }
 
 function showVault() {
@@ -85,8 +87,7 @@ function showQuickList() {
     elements.quickTokenList.innerHTML = '<div class="quick-list-empty"><strong>尚未登录</strong><span>请先输入 xzmfa 进入主页登录</span></div>';
     return;
   }
-  if (state.tokens.length && !elements.quickTokenList.childElementCount) renderTokens();
-  loadTokens();
+  showCachedTokens();
 }
 
 function setStatus(message = '') {
@@ -103,12 +104,8 @@ function getErrorMessage(error, fallback) {
   return error && error.message ? error.message : fallback;
 }
 
-function isAuthError(message) {
-  return /登录|token|未授权|unauthorized/i.test(message || '');
-}
-
 function tokensMatch(left, right) {
-  const fields = ['id', 'secret', 'account', 'issuer', 'system_match_key', 'logo_url'];
+  const fields = ['_id', 'secret', 'account', 'issuer', 'system_match_key', 'logo_url'];
   return left.length === right.length && left.every((token, index) =>
     fields.every(field => token[field] === right[index][field]));
 }
@@ -117,12 +114,26 @@ function activeTokenList() {
   return state.mode === 'list' ? elements.quickTokenList : elements.tokenList;
 }
 
+function showCachedTokens() {
+  const cached = window.xzMfa.getCachedTokens();
+  if (!cached) {
+    void loadTokens();
+    return;
+  }
+  state.tokens = cached;
+  state.hasCachedList = true;
+  setStatus('');
+  setQuickListStatus('');
+  void renderTokens();
+}
+
 async function loadTokens() {
   const sessionId = state.sessionId;
   if (state.loadingSession === sessionId) return;
   state.loadingSession = sessionId;
   setStatus('');
-  if (!activeTokenList().childElementCount && !state.tokens.length) {
+  setQuickListStatus('');
+  if (!state.hasCachedList) {
     if (state.mode === 'list') {
       elements.quickTokenList.innerHTML = '<div class="quick-list-empty"><strong>正在同步</strong><span>正在获取 MFA 数据...</span></div>';
     } else {
@@ -134,26 +145,19 @@ async function loadTokens() {
     if (sessionId !== state.sessionId) return;
     const canUpdateInPlace = tokensMatch(state.tokens, tokens);
     state.tokens = tokens;
+    state.hasCachedList = true;
     state.lastTimeStep = Math.floor(Date.now() / 1000 / TOTP.INTERVAL);
     if (!canUpdateInPlace || !await refreshVisibleCodes()) await renderTokens();
   } catch (error) {
     if (sessionId !== state.sessionId) return;
-    const message = getErrorMessage(error, '加载失败，请检查网络');
-     if (isAuthError(message)) {
-       window.xzMfa.logout();
-       if (state.mode === 'list') {
-          elements.quickTokenList.innerHTML = '<div class="quick-list-empty"><strong>登录已失效</strong><span>请先输入 xzmfa 进入主页重新登录</span></div>';
-       } else {
-         showAuth();
-         elements.authError.textContent = '登录已失效，请重新登录';
-       }
-     } else {
-       if (state.mode === 'list') {
-         setQuickListStatus(message);
-       } else {
-         setStatus(message);
-         elements.tokenList.innerHTML = '<div class="empty-state"><strong>暂时无法加载</strong>请检查网络后点击右上角刷新</div>';
-       }
+    const reason = getErrorMessage(error, '加载失败，请检查网络');
+    const message = state.hasCachedList ? '刷新失败，仍可使用本地缓存。' + reason : reason;
+    if (state.mode === 'list') {
+      setQuickListStatus(message);
+      if (!state.hasCachedList) elements.quickTokenList.replaceChildren();
+    } else {
+      setStatus(message);
+      if (!state.hasCachedList) elements.tokenList.replaceChildren();
     }
   } finally {
     if (state.loadingSession === sessionId) state.loadingSession = null;
@@ -405,7 +409,13 @@ async function saveToken(event) {
     elements.modal.classList.add('hidden');
     state.editingToken = null;
     showToast('保存成功');
-    await loadTokens();
+    if (editingToken) {
+      state.tokens = state.tokens.map(item => item._id === editingToken._id ? token : item);
+      window.xzMfa.saveCachedTokens(state.tokens);
+      await renderTokens();
+    } else {
+      await loadTokens();
+    }
   } catch (error) {
     if (modalSessionId !== state.modalSessionId) return;
     elements.tokenError.textContent = getErrorMessage(error, '保存失败，请重试');
@@ -420,7 +430,9 @@ async function deleteToken(token) {
     const result = await window.xzMfa.deleteToken(token);
     if (result.code !== 0) throw new Error(result.msg || '删除失败');
     showToast('已删除');
-    await loadTokens();
+    state.tokens = state.tokens.filter(item => item._id !== token._id);
+    window.xzMfa.saveCachedTokens(state.tokens);
+    await renderTokens();
   } catch (error) {
     showToast(getErrorMessage(error, '删除失败，请重试'));
   }
@@ -554,7 +566,8 @@ setInterval(() => {
   timerCard.classList.toggle('warning', remaining <= 15 && remaining > 5);
   timerCard.classList.toggle('danger', remaining <= 5);
   const timeStep = Math.floor(Date.now() / 1000 / TOTP.INTERVAL);
-  if (timeStep !== state.lastTimeStep && (!elements.vaultView.classList.contains('hidden') || !elements.listView.classList.contains('hidden'))) {
+  if (state.hasCachedList && timeStep !== state.lastTimeStep &&
+      (!elements.vaultView.classList.contains('hidden') || !elements.listView.classList.contains('hidden'))) {
     state.lastTimeStep = timeStep;
     refreshVisibleCodes().then(updated => {
       if (!updated) renderTokens();
@@ -569,8 +582,7 @@ function enterPlugin(action) {
   }
   if (window.xzMfa && window.xzMfa.hasToken()) {
     showVault();
-    if (state.tokens.length && !elements.tokenList.childElementCount) renderTokens();
-    loadTokens();
+    showCachedTokens();
   } else {
     showAuth();
   }
