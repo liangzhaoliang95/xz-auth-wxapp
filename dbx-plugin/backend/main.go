@@ -431,7 +431,7 @@ func main() {
 			return http.ErrUseLastResponse
 		},
 	}
-	metadata := dbx.Metadata{ID: "io.github.liangzhaoliang95.xz-auth", Version: "0.1.13"}
+	metadata := dbx.Metadata{ID: "io.github.liangzhaoliang95.xz-auth", Version: "0.1.14"}
 	if err := dbx.NewServer(metadata, &plugin{
 		origin: apiOrigin, client: client, logoClient: newLogoClient(), sessions: make(map[string]*sessionState),
 	}).Serve(); err != nil {

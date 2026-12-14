@@ -15,6 +15,16 @@ const logoAliases = {
   unraid: /unraid/i,
 };
 
+function isRemoteLogoURL(value) {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function createLogo(mfa, title) {
   const tile = document.createElement('span');
   tile.className = 'entry-logo';
@@ -42,7 +52,7 @@ function createLogo(mfa, title) {
 
   void Promise.resolve().then(async () => {
     if (!tile.isConnected) return;
-    if (/^https?:\/\//i.test(saved)) {
+    if (isRemoteLogoURL(saved)) {
       try {
         const response = await host.invoke('xz-auth/logo', { connectionId, session, logoUrl: saved }, { timeoutMs: 14000 });
         if (typeof response?.data === 'string' && tile.isConnected && await show(response.data)) return;

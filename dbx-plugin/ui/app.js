@@ -3,6 +3,7 @@ const host = window.dbxPlugin;
 const editor = $('editor');
 const deletion = $('deletion');
 const items = $('items');
+const logoUrlInput = $('logo-url');
 let connectionId = '';
 let session = '';
 let rows = [];
@@ -10,8 +11,8 @@ let period = -1;
 let hasList = false;
 let busy = false;
 let selected = null;
-let editorLogoUrl = '';
 let editorLogoImage = '';
+let logoPreviewTimer;
 let drag = null;
 let dropTarget = null;
 
@@ -371,6 +372,15 @@ async function copyCode(row) {
   }
 }
 
+function previewLogoURL(logoUrl) {
+  const preview = $('logo-preview');
+  preview.replaceChildren();
+  if (!logoUrl && !selected) return;
+  const issuer = $('issuer').value;
+  const account = $('account').value;
+  preview.append(createLogo({ ...selected, logo_url: logoUrl, issuer, account }, issuer || account || '未命名'));
+}
+
 function openEditor(mfa = null) {
   selected = mfa;
   $('editor-form').reset();
@@ -378,12 +388,11 @@ function openEditor(mfa = null) {
   $('secret-field').hidden = Boolean(mfa);
   $('account').value = mfa?.account || '';
   $('issuer').value = mfa?.issuer || '';
-  editorLogoUrl = mfa?.logo_url || '';
+  clearTimeout(logoPreviewTimer);
+  logoUrlInput.value = mfa?.logo_url || '';
   editorLogoImage = '';
-  const preview = $('logo-preview');
-  preview.replaceChildren();
-  if (mfa) preview.append(createLogo(mfa, String(mfa.issuer || mfa.account || '未命名')));
-  $('logo-select').textContent = editorLogoUrl ? '更换图片' : '选择图片';
+  previewLogoURL(logoUrlInput.value.trim());
+  $('logo-select').textContent = logoUrlInput.value ? '更换图片' : '选择图片';
   message($('editor-status'), '');
   message($('editor-error'), '');
   editor.showModal();
@@ -414,6 +423,8 @@ async function selectLogo(file) {
     try {
       const canvas = await imageCanvas(file, 256);
       editorLogoImage = canvas.toDataURL('image/png');
+      clearTimeout(logoPreviewTimer);
+      logoUrlInput.value = '';
       const preview = document.createElement('span');
       preview.className = 'entry-logo';
       const image = new Image();
@@ -422,6 +433,7 @@ async function selectLogo(file) {
       preview.append(image);
       $('logo-preview').replaceChildren(preview);
       $('logo-select').textContent = '更换图片';
+      message($('editor-status'), '已选择本地图片，保存时上传。');
     } catch (error) {
       message($('editor-error'), error.message, true);
     }
@@ -494,6 +506,18 @@ $('search').addEventListener('input', filterList);
 $('add').addEventListener('click', () => openEditor());
 bindImagePicker('qr-import', 'qr-file', importQR);
 bindImagePicker('logo-select', 'logo-file', selectLogo);
+logoUrlInput.addEventListener('input', () => {
+  editorLogoImage = '';
+  clearTimeout(logoPreviewTimer);
+  message($('editor-status'), '');
+  message($('editor-error'), '');
+  $('logo-preview').replaceChildren();
+  const logoUrl = logoUrlInput.value.trim();
+  $('logo-select').textContent = logoUrl ? '更换图片' : '选择图片';
+  logoPreviewTimer = setTimeout(() => {
+    if (editor.open) previewLogoURL(logoUrl);
+  }, 350);
+});
 
 document.addEventListener('paste', event => {
   if (!editor.open || selected || !event.clipboardData) return;
@@ -516,7 +540,7 @@ for (const dialog of [editor, deletion]) {
 }
 editor.addEventListener('close', () => {
   if (editor.open) return;
-  editorLogoUrl = '';
+  clearTimeout(logoPreviewTimer);
   editorLogoImage = '';
   $('logo-preview').replaceChildren();
 });
@@ -537,11 +561,17 @@ bindForm('editor-form', () => {
       message($('editor-error'), '请输入账号', true);
       return;
     }
+    let logoUrl = logoUrlInput.value.trim();
+    if (logoUrl && logoUrl !== String(current?.logo_url || '').trim() && !isRemoteLogoURL(logoUrl)) {
+      message($('editor-error'), '请输入有效的 HTTP 或 HTTPS 图片地址', true);
+      return;
+    }
     message($('editor-error'), '');
     if (editorLogoImage) {
       message($('editor-status'), '正在上传 Logo…');
       try {
-        editorLogoUrl = await invoke('upload-logo', { logoBase64: editorLogoImage.split(',')[1] });
+        logoUrl = await invoke('upload-logo', { logoBase64: editorLogoImage.split(',')[1] });
+        logoUrlInput.value = logoUrl;
         editorLogoImage = '';
       } catch (error) {
         if (session) message($('editor-error'), error.message, true);
@@ -551,8 +581,8 @@ bindForm('editor-form', () => {
       }
     }
     const mfa = current
-      ? { _id: current._id, logo_url: editorLogoUrl, system_match_key: current.system_match_key, account, issuer }
-      : { secret: parsed.secret, logo_url: editorLogoUrl, system_match_key: '', account, issuer };
+      ? { _id: current._id, logo_url: logoUrl, system_match_key: current.system_match_key, account, issuer }
+      : { secret: parsed.secret, logo_url: logoUrl, system_match_key: '', account, issuer };
     await save(current ? 'edit' : 'add', mfa, editor, $('editor-error'), '已保存密钥');
   });
 });
